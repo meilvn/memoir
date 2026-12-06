@@ -1,8 +1,12 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from 'typeorm'
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn, Index } from 'typeorm'
 import { Media } from '../../media/entities/media.entity'
 import { User } from '../../users/entities/user.entity'
 
+// 一个媒体只能有一条备注（故事）。数据库层加唯一约束，而不只是在 service 里 findOne 判重：
+// 「先查后插」在并发下会让两个请求同时判定"不存在"，最终插入两条，
+// 之后 findByMedia 的 findOne 可能读到旧的那条，表现为"刚写的故事看不到"。
 @Entity('notes')
+@Index('UQ_notes_media_id', ['mediaId'], { unique: true })
 export class Note {
   @PrimaryGeneratedColumn('uuid')
   id: string

@@ -29,6 +29,15 @@ import { OperationLog } from '@logs/operation-log.entity'
       // 默认仅在本地开发开启，且可用 DB_SYNC=false 强制关闭；生产请用 npm run migration:run 管理表结构。
       synchronize: process.env.NODE_ENV !== 'production' && process.env.DB_SYNC !== 'false',
       logging: false,
+      // SQLite 并发相关设置：
+      // - WAL：读不阻塞写、写不阻塞读（默认的 DELETE 日志模式下读写互斥，写请求会让读请求排队）
+      // - busy_timeout：遇到写锁被占用时最多等待 5s 再报 SQLITE_BUSY，而不是立刻失败
+      // - foreign_keys：显式开启外键约束（SQLite 默认关闭，实体上的 onDelete 级联不会生效）
+      prepareDatabase: (db: any) => {
+        db.pragma('journal_mode = WAL')
+        db.pragma('busy_timeout = 5000')
+        db.pragma('foreign_keys = ON')
+      },
     }),
     AuthModule,
     UsersModule,

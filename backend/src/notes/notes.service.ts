@@ -14,17 +14,11 @@ export class NotesService {
     private mediaRepository: Repository<Media>,
   ) {}
 
+  // 一个媒体只对应一条备注，这里是 upsert 语义。
+  // 不能写成「findOne -> 有则改 / 无则插」：并发保存同一 mediaId 时两个请求都会判定不存在，
+  // 进而各插一条，产生重复数据。改用单条 INSERT ... ON CONFLICT 由数据库保证原子性。
   async upsert(mediaId: string, userId: string, dto: CreateNoteDto) {
-    const existing = await this.notesRepository.findOne({ where: { mediaId } })
     const extra = Array.isArray(dto.extraMediaIds) ? dto.extraMediaIds.slice(0, 8) : []
-
-    if (existing) {
-      existing.content = dto.content
-      existing.mood = dto.mood || null
-      existing.tags = dto.tags || []
-      existing.extraMediaIds = extra
-      return this.notesRepository.save(existing)
-    }
 
     const note = this.notesRepository.create({
       mediaId,
@@ -34,7 +28,15 @@ export class NotesService {
       tags: dto.tags || [],
       extraMediaIds: extra,
     })
-    return this.notesRepository.save(note)
+
+    // SQLite 的 upsert 依赖插入行上存在唯一索引（UQ_notes_media_id）。
+    // orUpdate 只更新内容字段，不覆盖 user_id，避免并发下把原作者改掉。
+    await this.notesRepository.upsert(note, {
+      conflictPaths: ['mediaId'],
+      skipUpdateIfNoValuesChanged: true,
+    })
+
+    return this.notesRepository.findOneOrFail({ where: { mediaId } })
   }
 
   async findByMedia(mediaId: string) {

@@ -32,6 +32,9 @@ export class UsersService {
   }
 
   async create(dto: CreateUserDto, currentUserId: string) {
+    // 前置查询只为给出友好的 409 提示，真正的防重靠 users.username / users.email 的唯一索引。
+    // 并发注册时两者可能都查不到，此时后插入者会被唯一索引拦下，
+    // 由 AllExceptionsFilter 把 SQLITE_CONSTRAINT_UNIQUE 映射成 409，不会产生重复用户。
     const existing = await this.usersRepository.findOne({
       where: [{ username: dto.username }, { email: dto.email }],
     })
@@ -44,34 +47,60 @@ export class UsersService {
       passwordHash,
       role: dto.role || 'MEMBER',
     })
-    const saved = await this.usersRepository.save(user)
-    const { passwordHash: _, ...result } = saved as any
-    return result
+    try {
+      const saved = await this.usersRepository.save(user)
+      const { passwordHash: _, ...result } = saved as any
+      return result
+    } catch (err: any) {
+      if (String(err?.driverError?.code || err?.code || '').startsWith('SQLITE_CONSTRAINT_UNIQUE')) {
+        throw new ConflictException('用户名或邮箱已被注册')
+      }
+      throw err
+    }
   }
 
   async updateRole(userId: string, dto: UpdateUserRoleDto) {
-    const user = await this.usersRepository.findOne({ where: { id: userId } })
-    if (!user) throw new NotFoundException('用户不存在')
-    user.role = dto.role
-    return this.usersRepository.save(user)
+    // 只更新 role 这一列，而不是「读整行 -> 改字段 -> save 全列」。
+    // 后者在并发下会互相覆盖其他字段（lost update），比如同时改角色和昵称，后保存者会把前者改回来。
+    const res = await this.usersRepository.update({ id: userId }, { role: dto.role })
+    if (!res.affected) throw new NotFoundException('用户不存在')
+    return this.findOne(userId)
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {
-    const user = await this.usersRepository.findOne({ where: { id: userId } })
-    if (!user) throw new NotFoundException('用户不存在')
-    if (dto.nickname !== undefined) user.nickname = dto.nickname
-    if (dto.avatarUrl !== undefined) user.avatarUrl = dto.avatarUrl
-    return this.usersRepository.save(user)
+    // 同上：按字段增量更新，未提交的字段不写入，避免覆盖其他请求的改动
+    const patch: Partial<User> = {}
+    if (dto.nickname !== undefined) patch.nickname = dto.nickname
+    if (dto.avatarUrl !== undefined) patch.avatarUrl = dto.avatarUrl
+
+    if (Object.keys(patch).length) {
+      const res = await this.usersRepository.update({ id: userId }, patch)
+      if (!res.affected) throw new NotFoundException('用户不存在')
+    } else {
+      await this.findOne(userId)
+    }
+    return this.findOne(userId)
   }
 
   async updateAvatar(userId: string, file?: Express.Multer.File) {
     if (!file) throw new BadRequestException('请选择要上传的图片')
     const user = await this.usersRepository.findOne({ where: { id: userId } })
-    if (!user) throw new NotFoundException('用户不存在')
+    if (!user) {
+      // 用户不存在（如并发删除）时把刚上传的文件清掉，避免孤儿文件
+      this.removeLocalAvatar(`/uploads/avatars/${file.filename}`)
+      throw new NotFoundException('用户不存在')
+    }
 
+    const newUrl = `/uploads/avatars/${file.filename}`
+    // 先写库、成功后再删旧文件：反过来的话，「删旧成功 + 写库失败」会让用户头像直接丢失。
+    const res = await this.usersRepository.update({ id: userId }, { avatarUrl: newUrl })
+    if (!res.affected) {
+      this.removeLocalAvatar(newUrl)
+      throw new NotFoundException('用户不存在')
+    }
     this.removeLocalAvatar(user.avatarUrl)
-    user.avatarUrl = `/uploads/avatars/${file.filename}`
-    const saved = await this.usersRepository.save(user)
+
+    const saved = await this.usersRepository.findOne({ where: { id: userId } })
     const { passwordHash, ...result } = saved as any
     return result
   }
@@ -93,14 +122,21 @@ export class UsersService {
     const valid = await bcrypt.compare(dto.currentPassword, user.passwordHash)
     if (!valid) throw new ForbiddenException('当前密码错误')
 
-    user.passwordHash = await bcrypt.hash(dto.newPassword, 10)
-    return this.usersRepository.save(user)
+    // 只更新 password_hash 单列：避免并发修改昵称/头像时被整行回写覆盖
+    const passwordHash = await bcrypt.hash(dto.newPassword, 10)
+    const res = await this.usersRepository.update({ id: userId }, { passwordHash })
+    if (!res.affected) throw new ForbiddenException('用户不存在')
+
+    return this.findOne(userId)
   }
 
   async remove(userId: string) {
     const user = await this.usersRepository.findOne({ where: { id: userId } })
     if (!user) throw new NotFoundException('用户不存在')
-    await this.usersRepository.remove(user)
+    // 条件删除 + affected 判断：并发双删时第二次按幂等返回，不抛 EntityNotFound
+    const res = await this.usersRepository.delete({ id: userId })
+    if (!res.affected) return { message: '用户已删除' }
+    this.removeLocalAvatar(user.avatarUrl)
     return { message: '用户已删除' }
   }
 }

@@ -22,4 +22,10 @@ export default new DataSource({
   migrations: ['dist-db/src/migrations/*.js'],
   synchronize: false,
   logging: false,
+  // 与运行时（AppModule）保持一致，避免 CLI 迁移时的锁行为与线上不同
+  prepareDatabase: (db: any) => {
+    db.pragma('journal_mode = WAL')
+    db.pragma('busy_timeout = 5000')
+    db.pragma('foreign_keys = ON')
+  },
 })

@@ -1,7 +1,7 @@
-import { Injectable, Inject, BadRequestException, NotFoundException } from '@nestjs/common'
+import { Injectable, Inject, BadRequestException, NotFoundException, Logger } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository, Brackets } from 'typeorm'
-import { createWriteStream, mkdirSync, existsSync, unlinkSync, copyFileSync, renameSync } from 'fs'
+import { createWriteStream, mkdirSync, unlinkSync, copyFileSync, renameSync } from 'fs'
 import { extname, join } from 'path'
 import { randomUUID } from 'crypto'
 import sharp from 'sharp'
@@ -15,8 +15,10 @@ const UPLOAD_DIR = join(process.cwd(), 'uploads')
 const THUMB_DIR = join(process.cwd(), 'thumbnails')
 const THUMB_WIDTH = 400
 
+// recursive:true 本身幂等（目录已存在不报错），不要再前置 existsSync 判断：
+// 「检查后创建」在多请求并发时会产生 TOCTOU 窗口（两个请求都判定不存在，第二个 mkdir 抛 EEXIST）。
 function ensureDir(dir: string) {
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  mkdirSync(dir, { recursive: true })
 }
 
 function isVideo(mimeType: string) {
@@ -29,6 +31,8 @@ function toStr(v: string | number) {
 
 @Injectable()
 export class MediaService {
+  private readonly logger = new Logger(MediaService.name)
+
   constructor(
     @InjectRepository(Media)
     private mediaRepository: Repository<Media>,
@@ -102,18 +106,26 @@ export class MediaService {
     const thumbName = safeName.replace(ext, '_thumb.jpg')
     const thumbAbsPath = join(thumbAbsDir, thumbName)
 
-    if (video) {
-      await new Promise<void>((resolve) => {
-        ffmpeg(absPath)
-          .screenshots({ count: 1, size: `${THUMB_WIDTH}x?`, filename: thumbAbsPath })
-          .on('end', () => resolve())
-          .on('error', () => resolve())
-      })
-    } else {
-      await sharp(absPath)
-        .resize(THUMB_WIDTH, null, { withoutEnlargement: true })
-        .jpeg({ quality: 80 })
-        .toFile(thumbAbsPath)
+    try {
+      if (video) {
+        await new Promise<void>((resolve) => {
+          ffmpeg(absPath)
+            .screenshots({ count: 1, size: `${THUMB_WIDTH}x?`, filename: thumbAbsPath })
+            .on('end', () => resolve())
+            .on('error', () => resolve())
+        })
+      } else {
+        await sharp(absPath)
+          .resize(THUMB_WIDTH, null, { withoutEnlargement: true })
+          .jpeg({ quality: 80 })
+          .toFile(thumbAbsPath)
+      }
+    } catch (err) {
+      // 缩略图失败时清理已落盘的原图与临时文件，避免留下孤儿文件（库里还没有任何记录指向它们）
+      try { unlinkSync(absPath) } catch {}
+      try { unlinkSync(file.path) } catch {}
+      try { unlinkSync(tmpPath) } catch {}
+      throw err
     }
 
     const media = this.mediaRepository.create({
@@ -134,7 +146,17 @@ export class MediaService {
       uploadedBy,
     })
 
-    const saved = await this.mediaRepository.save(media)
+    let saved: Media
+    try {
+      saved = await this.mediaRepository.save(media)
+    } catch (err) {
+      // 入库失败（如唯一约束冲突）时把已经落盘的文件一并清掉
+      try { unlinkSync(absPath) } catch {}
+      try { unlinkSync(thumbAbsPath) } catch {}
+      try { unlinkSync(file.path) } catch {}
+      try { unlinkSync(tmpPath) } catch {}
+      throw err
+    }
 
     // Cleanup multer temp file
     try { unlinkSync(file.path) } catch {}
@@ -196,11 +218,38 @@ export class MediaService {
   }
 
   // 收藏/取消收藏：切换布尔值并返回最新状态
+  // 注意：不要写成「findOne -> 取反 -> save」。那样在并发（双击、批量收藏、重试）时
+  // 两个请求会读到同一个旧值，各自取反后写回，导致丢更新。
+  // 这里用单条 SQL 在数据库侧原子翻转，读和写在同一条语句内完成，不存在窗口。
   async toggleFavorite(id: string) {
-    const media = await this.findOne(id)
-    media.isFavorite = !media.isFavorite
-    const saved = await this.mediaRepository.save(media)
-    return { id: saved.id, isFavorite: saved.isFavorite }
+    const res = await this.mediaRepository
+      .createQueryBuilder()
+      .update(Media)
+      .set({ isFavorite: () => 'CASE WHEN is_favorite = 1 THEN 0 ELSE 1 END' })
+      .where('id = :id', { id })
+      .execute()
+
+    if (!res.affected) throw new NotFoundException('媒体不存在')
+
+    const media = await this.mediaRepository.findOne({
+      where: { id },
+      select: { id: true, isFavorite: true },
+    })
+    return { id: media!.id, isFavorite: media!.isFavorite }
+  }
+
+  // 显式设置收藏状态（幂等）。批量场景优先用这个而不是 toggle，
+  // 这样即便同一请求被重试，结果也不会反转。
+  async setFavorite(id: string, isFavorite: boolean) {
+    const res = await this.mediaRepository
+      .createQueryBuilder()
+      .update(Media)
+      .set({ isFavorite })
+      .where('id = :id', { id })
+      .execute()
+
+    if (!res.affected) throw new NotFoundException('媒体不存在')
+    return { id, isFavorite }
   }
 
   async findOne(id: string) {
@@ -321,14 +370,28 @@ export class MediaService {
   }
 
   async remove(id: string) {
-    const media = await this.findOne(id)
-    await this.mediaRepository.remove(media)
+    // 先取出路径再条件删除：DELETE ... WHERE id = 影响行数为 0 说明已被其他并发请求删掉，
+    // 直接按幂等处理（返回成功），避免第二次删除抛 EntityNotFound 变成 500。
+    const media = await this.mediaRepository.findOne({
+      where: { id },
+      select: { id: true, originalPath: true, thumbnailPath: true },
+    })
+    if (!media) return { message: '媒体已删除' }
 
-    for (const path of [media.originalPath, media.thumbnailPath]) {
+    const res = await this.mediaRepository.delete({ id: media.id })
+    if (!res.affected) return { message: '媒体已删除' }
+
+    // 库删成功后再删文件。文件删除失败只记日志，不回滚数据库：
+    // 库里有记录而文件缺失是「显示破图」，文件残留只是占空间，后者由定期清扫任务处理。
+    for (const p of [media.originalPath, media.thumbnailPath]) {
       try {
-        const fp = join(process.cwd(), path.replace(/^\/+/, '').replace(/\//g, '\\'))
-        if (existsSync(fp)) unlinkSync(fp)
-      } catch {}
+        const fp = join(process.cwd(), ...p.replace(/^\/+/, '').split('/'))
+        unlinkSync(fp)
+      } catch (e: any) {
+        if (e?.code !== 'ENOENT') {
+          this.logger.warn(`删除媒体文件失败 ${p}: ${e?.message}`)
+        }
+      }
     }
 
     return { message: '媒体已删除' }

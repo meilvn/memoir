@@ -50,6 +50,8 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto) {
+    // 前置查询只负责给友好提示；真正的唯一性由 users.username / users.email 的唯一索引保证。
+    // 并发注册同一用户名时，两个请求都可能查不到，但后插入者会被索引拦下 → 映射为 409。
     const existing = await this.usersRepository.findOne({
       where: [{ username: dto.username }, { email: dto.email }],
     })
@@ -62,7 +64,15 @@ export class AuthService {
       passwordHash,
       role: 'MEMBER',
     })
-    const saved = await this.usersRepository.save(user)
+    let saved: User
+    try {
+      saved = await this.usersRepository.save(user)
+    } catch (err: any) {
+      if (String(err?.driverError?.code || err?.code || '').startsWith('SQLITE_CONSTRAINT_UNIQUE')) {
+        throw new ConflictException('用户名或邮箱已被注册')
+      }
+      throw err
+    }
     const { passwordHash: _, ...result } = saved as any
     // 注册后直接签发 token，与 login 返回结构一致（前端注册即自动登录）
     const accessToken = this.jwtService.sign({
@@ -105,10 +115,17 @@ export class AuthService {
       throw new BadRequestException('重置链接无效或已过期')
     }
 
-    user.passwordHash = await bcrypt.hash(dto.password, 10)
-    user.resetToken = null as any
-    user.resetTokenExpires = null as any
-    await this.usersRepository.save(user)
+    const passwordHash = await bcrypt.hash(dto.password, 10)
+    // reset token 必须一次性消费：把「token 仍等于提交值」写进 UPDATE 的 WHERE 条件，
+    // 用 affected 判定谁抢到了这次消费。否则同一个 token 并发提交两次会双双成功（token 重放）。
+    const res = await this.usersRepository
+      .createQueryBuilder()
+      .update(User)
+      .set({ passwordHash, resetToken: null as any, resetTokenExpires: null as any })
+      .where('id = :id AND reset_token = :token', { id: user.id, token: dto.token })
+      .execute()
+
+    if (!res.affected) throw new BadRequestException('重置链接无效或已过期')
     return { message: '密码重置成功' }
   }
 
@@ -119,8 +136,9 @@ export class AuthService {
     const valid = await bcrypt.compare(dto.currentPassword, user.passwordHash)
     if (!valid) throw new BadRequestException('当前密码错误')
 
-    user.passwordHash = await bcrypt.hash(dto.newPassword, 10)
-    await this.usersRepository.save(user)
+    // 只更新 password_hash 单列，避免整行 save 覆盖并发修改的昵称/头像
+    const passwordHash = await bcrypt.hash(dto.newPassword, 10)
+    await this.usersRepository.update({ id: userId }, { passwordHash })
     return { message: '密码已更新' }
   }
 }

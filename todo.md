@@ -6,12 +6,70 @@
   - 现状：`media.album_id` 是单值外键，一张照片只能属于一个相册；添加时已加「已在其他相册」的冲突校验（409），但产品语义上多对多更合理。
 - [ ] 图片多尺寸输出
   - 现状：缩略图固定 400px，灯箱直接加载原图（可能 10MB+）。建议生成 200/400/800/1600 多档并配 `srcset`。
-- [ ] 后台任务与文件一致性
-  - 删除媒体/用户时先删库再删文件，步骤间失败会产生孤儿文件；建议补定时清扫任务。
+- [ ] 孤儿文件定时清扫任务
+  - 删除媒体/用户时已改为「先删库、后删文件」，文件删除失败只记 warn 日志；但仍需一个定时任务扫描 `uploads/` 与 `thumbnails/`，清理库里无记录的文件。
 - [ ] 登录限流 / 密码强度 / reset token 不下发
   - `forgotPassword` 目前把 token 直接放在响应里；密码仅校验长度 ≥6；登录无失败次数限制。
+- [ ] 上传并发限流
+  - `sharp` / `ffmpeg` 为 CPU 密集操作，多人同时上传大视频会打满 CPU 并阻塞事件循环，建议加信号量（并发 2-3）或改为异步队列生成缩略图。
+- [ ] 批量收藏改用 `setFavorite`
+  - 后端已提供幂等的 `PATCH /media/:id/favorite`（toggle）与 `MediaService#setFavorite`；前端 `GalleryView.vue#batchFavorite` 目前仍逐个 toggle，建议改为显式目标值以支持安全重试。
 
 ## 已修复
+
+### 并发与数据一致性
+
+- [x] 收藏切换并发丢更新
+  - 根因：`findOne → 取反 → save`，两个并发请求读到同一旧值各自取反写回；且 toggle 本身非幂等，前端 `Promise.all` 批量调用 + 重试会反转状态。
+  - 修复：改为单条 SQL `SET is_favorite = CASE WHEN is_favorite = 1 THEN 0 ELSE 1 END` 原子翻转；新增 `setFavorite(id, value)` 供批量场景使用。
+
+- [x] 相册加照片可被并发「抢走」
+  - 根因：`findOne` 校验 `album_id` 为空与后续 `UPDATE` 之间存在 `await` 窗口，两个用户同时加入不同相册会双双通过校验、后写者覆盖。
+  - 修复：把校验条件写进 `WHERE id = :mid AND (album_id IS NULL OR album_id = :aid)`，用 `affected` 判冲突（0 → 409/404）。
+
+- [x] 同一媒体可产生多条备注
+  - 根因：`notes.media_id` 无唯一约束，`findOne → 无则 insert` 并发下插入两条，`findByMedia` 的 `findOne` 可能读到旧记录。
+  - 修复：新增迁移 `AddNoteUniqueIndex`（先去重再建 `UQ_notes_media_id` 唯一索引）；`upsert` 改用 `repository.upsert(note, { conflictPaths: ['mediaId'] })`。
+
+- [x] 删除相册两步操作不原子
+  - 根因：先解绑媒体、再删相册，两步之间失败会留下空相册。
+  - 修复：两步包进 `manager.transaction()`，且事务内统一用 `manager` 而非 `this.repository`。
+
+- [x] 并发双删返回 500
+  - 根因：`findOne → remove`，第二个请求 `remove` 抛 `EntityNotFound`。
+  - 修复：`media.remove` / `users.remove` 改为 `delete({ id })` + `affected` 判断，已被删则按幂等成功返回。
+
+- [x] 用户资料/角色/密码整行回写覆盖并发修改
+  - 根因：`findOne → 改字段 → save`，TypeORM 生成全字段 UPDATE，会覆盖并发请求改的其他列。
+  - 修复：`updateProfile` / `updateRole` / `changePassword`（users 与 auth 两处）改为只 update 提交的字段。
+
+- [x] reset token 可被重放
+  - 根因：校验 token 与清除 token 之间无原子性，同一 token 并发提交两次都能成功。
+  - 修复：改为 `UPDATE ... WHERE id = :id AND reset_token = :token`，用 `affected` 判定谁消费成功。
+
+- [x] 注册并发未映射唯一约束异常
+  - 根因：前置 `findOne` 在并发下会漏判，后插入者被唯一索引拦下后抛出 `QueryFailedError`，前端看到 500。
+  - 修复：`auth.register` / `users.create` 捕获 `SQLITE_CONSTRAINT_UNIQUE` 并转 `ConflictException`（409）。
+
+- [x] SQLite 未开启 WAL / busy_timeout / 外键
+  - 根因：默认 `DELETE` journal 模式读写互斥；`busy_timeout` 未设置；SQLite 默认不校验外键，实体上的 `onDelete: CASCADE` 不生效。
+  - 修复：`app.module.ts` 与 `data-source.ts` 增加 `prepareDatabase`，设置 `journal_mode=WAL`、`busy_timeout=5000`、`foreign_keys=ON`。
+
+- [x] 上传失败残留临时/原图文件
+  - 根因：`sharp`/`ffmpeg` 缩略图失败或入库失败时无清理，`tmpPath`、原图、`file.path` 全部泄漏。
+  - 修复：两处失败路径都补 `unlinkSync` 清理。
+
+- [x] 媒体删除路径硬编码 Windows 分隔符
+  - 根因：`path.replace(/\//g, '\\')`，Linux 下 `existsSync` 恒为 false，文件永远删不掉。
+  - 修复：改用 `join(process.cwd(), ...p.split('/'))`。
+
+- [x] `ensureDir` 的 TOCTOU
+  - 根因：`existsSync` + `mkdirSync`，并发下第二个 mkdir 抛 `EEXIST`。
+  - 修复：直接 `mkdirSync(dir, { recursive: true })`（本身幂等）。
+
+- [x] 头像更新顺序导致头像丢失
+  - 根因：先删旧文件再写库，写库失败会让用户头像直接断链。
+  - 修复：改为「先更新库 → 成功后再删旧文件」；用户不存在时清理刚上传的新文件。
 
 ### P0 安全与配置
 
