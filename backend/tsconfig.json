@@ -24,7 +24,8 @@
       "@media/*": ["src/media/*"],
       "@notes/*": ["src/notes/*"],
       "@admin/*": ["src/admin/*"],
-      "@albums/*": ["src/albums/*"]
+      "@albums/*": ["src/albums/*"],
+      "@logs/*": ["src/logs/*"]
     }
   },
   "include": ["src/**/*"],

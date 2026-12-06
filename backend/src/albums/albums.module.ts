@@ -3,10 +3,9 @@ import { TypeOrmModule } from '@nestjs/typeorm'
 import { AlbumsService } from './albums.service'
 import { AlbumsController } from './albums.controller'
 import { Album } from './entities/album.entity'
-import { Media } from '../media/entities/media.entity'
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Album, Media])],
+  imports: [TypeOrmModule.forFeature([Album])],
   controllers: [AlbumsController],
   providers: [AlbumsService],
   exports: [AlbumsService],

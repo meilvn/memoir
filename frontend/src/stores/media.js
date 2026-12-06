@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { mediaApi, notesApi } from '@/api'
+import { mediaApi, notesApi, fileUrl } from '@/api'
 
 // Placeholder SVG for broken images
 const PLACEHOLDER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#F2EDE4"/><text x="200" y="160" text-anchor="middle" fill="#A79E93" font-family="sans-serif" font-size="14">图片加载失败</text></svg>`
@@ -45,8 +45,7 @@ export const useMediaStore = defineStore('media', () => {
   }
 
   function getMediaUrl(path) {
-    if (!path) return ''
-    return `http://localhost:3000${path}`
+    return fileUrl(path)
   }
 
   return { items, years, timeline, total, loading, fetchMedia, fetchYears, fetchTimeline, uploadMedia, removeMedia, getMediaUrl }

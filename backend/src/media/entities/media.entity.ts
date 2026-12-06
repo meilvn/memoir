@@ -1,8 +1,13 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from 'typeorm'
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn, Index } from 'typeorm'
 import { User } from '../../users/entities/user.entity'
 import { Album } from '@albums/entities/album.entity'
 
+// 时间线/年月视图、相册详情、收藏筛选都建立对应索引，避免全表扫描
 @Entity('media')
+@Index('IDX_media_taken_at', ['takenAt'])
+@Index('IDX_media_year_month_day', ['year', 'month', 'day'])
+@Index('IDX_media_album_id', ['albumId'])
+@Index('IDX_media_is_favorite', ['isFavorite'])
 export class Media {
   @PrimaryGeneratedColumn('uuid')
   id: string

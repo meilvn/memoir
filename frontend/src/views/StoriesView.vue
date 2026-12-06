@@ -49,9 +49,18 @@
             <span>删除</span>
           </button>
 
-          <div class="card-friend" aria-hidden="true">
-            <i class="fp" /><i class="fp" />
-          </div>
+          <svg class="card-friend" viewBox="0 0 100 110" aria-hidden="true">
+            <path class="gill" d="M10,56 Q50,70 90,56 L90,62 Q50,76 10,62 Z" />
+            <path class="stem" d="M27,54 L73,54 L70,94 Q50,103 30,94 Z" />
+            <g class="cf-pupils">
+              <circle class="pupil" cx="41" cy="68" r="5.5" />
+              <circle class="pupil" cx="59" cy="68" r="5.5" />
+            </g>
+            <path class="cap" d="M6,58 C6,20 26,8 50,8 C74,8 94,20 94,58 Q50,70 6,58 Z" />
+            <circle class="spot s1" cx="30" cy="28" r="6" />
+            <circle class="spot s2" cx="66" cy="22" r="5" />
+            <circle class="spot s3" cx="52" cy="42" r="4.5" />
+          </svg>
         </div>
       </div>
     </div>
@@ -65,7 +74,7 @@
 
   <!-- 照片选择器：挑一张还没有故事的照片 -->
   <teleport to="body">
-    <div v-if="pickerOpen" class="picker-overlay" @click.self="pickerOpen = false">
+    <div v-if="pickerOpen" class="picker-overlay">
       <div class="picker card">
         <div class="picker-head">
           <h2>选择照片写故事（最多 9 张）</h2>
@@ -787,34 +796,26 @@ $delete-width: 84px;
   font-size: 11px;
 }
 
-// P1: 卡片右下角的奶油色小角色（登录页角色 IP 延续）
+// P1: 卡片角的蘑菇精灵小陶（SVG 迷你版，角色 IP 延续）
 .card-friend {
   position: absolute;
   right: 100px;
-  bottom: 12px;
-  width: 30px;
-  height: 30px;
-  border-radius: 14px 14px 8px 8px;
-  background: #e8c98a;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 5px;
-  padding-top: 9px;
+  bottom: 8px;
+  width: 34px;
+  height: 37px;
   opacity: 0;
-  transform: translateY(6px) scale(0.8);
+  transform: translateY(6px) scale(0.85);
   transition: opacity 0.3s ease, transform 0.3s ease;
   pointer-events: none;
   z-index: 2;
+  overflow: visible;
 
-  .fp {
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: #2d1a12;
-    transform: translate(var(--fx, 0), var(--fy, 0));
-    transition: transform 0.15s ease-out;
-  }
+  .cap { fill: var(--primary); }
+  .gill { fill: #e9d6ba; }
+  .stem { fill: #f7eedd; }
+  .spot { fill: #fbf4e8; }
+  .pupil { fill: #2d2a26; }
+  .cf-pupils { transform: translate(var(--fx, 0), var(--fy, 0)); }
 }
 
 .story-card:hover .card-friend,

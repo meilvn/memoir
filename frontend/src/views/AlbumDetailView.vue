@@ -2,18 +2,21 @@
   <div class="album-detail-page">
     <header class="album-header card" v-if="album">
       <div class="album-header-main">
-        <div>
-          <p class="eyebrow">Album</p>
+        <p class="eyebrow">Album</p>
+        <div class="album-title-row">
           <h1 class="album-title serif">{{ album.name }}</h1>
-          <p v-if="album.description" class="album-desc">{{ album.description }}</p>
+          <span class="album-tag" :class="album.isPublic ? 'is-public' : 'is-private'">
+            {{ album.isPublic ? '公开相册' : '私密相册' }}
+          </span>
         </div>
+        <p v-if="album.description" class="album-desc">{{ album.description }}</p>
+        <p class="album-count">共 {{ albumMedia.length }} 张照片</p>
       </div>
       <div class="album-header-actions">
-        <span class="album-meta">{{ album._count }} 张</span>
-        <button class="btn btn-secondary" @click="editAlbum(album)">
+        <button class="btn btn-secondary" @click="editAlbum()">
           <AppIcon name="edit" :size="14" />编辑
         </button>
-        <button class="btn btn-primary" @click="showAdd = true">
+        <button class="btn btn-primary" :disabled="adding" @click="openAdd">
           <AppIcon name="plus" :size="14" />添加照片
         </button>
       </div>
@@ -21,7 +24,7 @@
 
     <!-- 添加照片弹窗 -->
     <transition name="lb">
-      <div v-if="showAdd" class="modal-overlay" @click.self="showAdd = false">
+      <div v-if="showAdd" class="modal-overlay">
         <div class="modal-card card">
           <h3 class="modal-title">添加到「{{ album?.name }}」</h3>
           <div v-if="adding" class="loading-grid">
@@ -45,9 +48,9 @@
             <p>所有照片都已添加到此相册</p>
           </div>
           <div class="modal-actions">
-            <button class="btn btn-secondary" @click="showAdd = false">关闭</button>
-            <button class="btn btn-primary" :disabled="!selected.size" @click="addSelected">
-              添加 {{ selected.size }} 张
+            <button class="btn btn-secondary" :disabled="savingAdd" @click="closeAdd">关闭</button>
+            <button class="btn btn-primary" :disabled="!selected.size || savingAdd" @click="addSelected">
+              {{ savingAdd ? '添加中…' : `添加 ${selected.size} 张` }}
             </button>
           </div>
         </div>
@@ -78,16 +81,29 @@
       <div class="empty-icon"><AppIcon name="image" :size="28" /></div>
       <p>相册还是空的，添加一些回忆吧！</p>
     </div>
+
+    <!-- 编辑相册弹窗（含名称、描述、是否公开） -->
+    <AlbumFormModal v-model="showEdit" :album="album" :saving="savingEdit" @save="handleSaveEdit" />
+
+    <ConfirmDialog
+      v-model="removeOpen"
+      title="移除照片"
+      message="确定从相册中移除此照片吗？"
+      confirm-text="移除"
+      @confirm="executeRemove"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
 import { albumsApi, mediaApi } from '@/api'
 import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
+import AlbumFormModal from '@/components/AlbumFormModal.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -99,8 +115,14 @@ const albumMedia = ref([])
 const loading = ref(false)
 const showAdd = ref(false)
 const adding = ref(false)
+const savingAdd = ref(false)
 const candidates = ref([])
 const selected = ref(new Set())
+const showEdit = ref(false)
+const savingEdit = ref(false)
+const removeOpen = ref(false)
+const removeTarget = ref(null)
+const removing = ref(false)
 
 onMounted(async () => {
   loading.value = true
@@ -116,34 +138,49 @@ onMounted(async () => {
 
 async function loadAlbumMedia() {
   try {
-    const data = await mediaApi.findAll({ albumId: route.params.id })
+    const data = await mediaApi.findAll({ albumId: route.params.id, limit: 500 })
     albumMedia.value = data.items || []
   } catch {
     toast.error('加载照片失败')
   }
 }
 
-async function editAlbum(a) {
-  const name = prompt('相册名称', a.name)
-  if (name === null) return
-  const desc = prompt('描述', a.description || '')
+function editAlbum() {
+  showEdit.value = true
+}
+
+async function handleSaveEdit(payload) {
+  savingEdit.value = true
   try {
-    const updated = await albumsApi.update(a.id, { name: name.trim(), description: desc?.trim() })
+    const updated = await albumsApi.update(album.value.id, payload)
     Object.assign(album.value, updated)
+    showEdit.value = false
     toast.success('已更新')
   } catch {
     toast.error('更新失败')
+  } finally {
+    savingEdit.value = false
   }
 }
 
-async function removeMedia(m) {
-  if (!confirm('从相册中移除此照片？')) return
+function removeMedia(m) {
+  removeTarget.value = m
+  removeOpen.value = true
+}
+
+async function executeRemove() {
+  const target = removeTarget.value
+  if (!target) return
+  removing.value = true
   try {
-    await albumsApi.removeMedia(album.value.id, m.id)
-    albumMedia.value = albumMedia.value.filter((x) => x.id !== m.id)
+    await albumsApi.removeMedia(album.value.id, target.id)
+    albumMedia.value = albumMedia.value.filter((x) => x.id !== target.id)
     toast.success('已移除')
   } catch {
     toast.error('移除失败')
+  } finally {
+    removeTarget.value = null
+    removing.value = false
   }
 }
 
@@ -151,13 +188,22 @@ function goDetail(id) {
   router.push(`/media/${id}`)
 }
 
+function closeAdd() {
+  showAdd.value = false
+  selected.value = new Set()
+}
+
 async function openAdd() {
+  if (!album.value) return
   showAdd.value = true
   adding.value = true
   selected.value = new Set()
   try {
-    const data = await mediaApi.findAll({ page: 1, limit: 100 })
-    candidates.value = (data.items || []).filter((m) => !albumMedia.value.some((am) => am.id === m.id))
+    // 取出全部媒体，再排除已在本相册中的、以及已归属其他相册的
+    // （media.album_id 为单值外键，一张照片只能属于一个相册）
+    const data = await mediaApi.findAll({ page: 1, limit: 500 })
+    const taken = new Set(albumMedia.value.map((m) => m.id))
+    candidates.value = (data.items || []).filter((m) => !taken.has(m.id) && !m.albumId)
   } catch {
     toast.error('加载候选照片失败')
   } finally {
@@ -166,22 +212,38 @@ async function openAdd() {
 }
 
 function toggleSelect(id) {
-  if (selected.value.has(id)) selected.value.delete(id)
-  else selected.value.add(id)
+  const set = selected.value
+  if (set.has(id)) set.delete(id)
+  else set.add(id)
+  // Set 的增删不会触发 Vue 响应式更新，需重新赋值
+  selected.value = new Set(set)
 }
 
 async function addSelected() {
-  if (!selected.value.size) return
+  if (!selected.value.size || savingAdd.value) return
+  savingAdd.value = true
   try {
     const ids = Array.from(selected.value)
-    for (const id of ids) {
-      const m = await albumsApi.addMedia(album.value.id, id)
-      albumMedia.value.push(m)
+    // 后端 addMedia 返回的是 album 对象，不能直接塞进媒体列表
+    const results = await Promise.allSettled(
+      ids.map((id) => albumsApi.addMedia(album.value.id, id)),
+    )
+    const failed = results.filter((r) => r.status === 'rejected').length
+    const ok = ids.length - failed
+
+    // 重新拉取相册媒体，保证列表、数量、封面都是最新状态
+    await loadAlbumMedia()
+
+    if (failed === 0) {
+      toast.success(`已添加 ${ok} 张`)
+    } else {
+      toast.warning(`成功 ${ok} 张，失败 ${failed} 张`)
     }
-    toast.success(`已添加 ${ids.length} 张`)
-    showAdd.value = false
+    closeAdd()
   } catch {
     toast.error('添加失败')
+  } finally {
+    savingAdd.value = false
   }
 }
 </script>
@@ -196,24 +258,68 @@ async function addSelected() {
 .album-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: $space-4;
+  align-items: center;
+  gap: $space-5;
   margin-bottom: $space-6;
-  padding: $space-5;
-  background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.04) 0%, rgba(var(--primary-rgb), 0.01) 100%);
+  padding: $space-6;
+  background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.05) 0%, rgba(var(--primary-rgb), 0.01) 100%);
   border: 1px solid var(--border);
   border-radius: $radius-lg;
 }
 
+.album-header-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.album-title-row {
+  display: flex;
+  align-items: center;
+  gap: $space-3;
+  margin-top: $space-1;
+  flex-wrap: wrap;
+}
+
 .album-title {
-  font-size: $text-2xl;
+  font-size: $text-3xl;
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.album-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: $radius-full;
+  font-size: $text-xs;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+
+  &.is-public {
+    background: rgba(var(--primary-rgb), 0.1);
+    color: var(--primary);
+    border: 1px solid rgba(var(--primary-rgb), 0.2);
+  }
+
+  &.is-private {
+    background: var(--bg-light);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+  }
 }
 
 .album-desc {
   color: var(--text-secondary);
-  margin-top: 4px;
+  margin-top: $space-2;
   font-size: $text-sm;
+  line-height: 1.5;
+}
+
+.album-count {
+  margin-top: $space-3;
+  font-size: $text-sm;
+  color: var(--text-muted);
 }
 
 .album-header-actions {
@@ -223,9 +329,16 @@ async function addSelected() {
   flex-shrink: 0;
 }
 
-.album-meta {
-  font-size: $text-sm;
-  color: var(--text-muted);
+@media (max-width: 640px) {
+  .album-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: $space-4;
+  }
+
+  .album-header-actions {
+    justify-content: flex-end;
+  }
 }
 
 .modal-overlay {

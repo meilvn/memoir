@@ -1,5 +1,6 @@
 <template>
-  <div ref="rootEl" class="home">
+  <GuestHome v-if="notLoggedIn" />
+  <div v-else ref="rootEl" class="home">
     <!-- ===== Hero ===== -->
     <header ref="heroEl" class="hero" @mousemove="onHeroMouse">
       <div class="hero-orb orb-a" aria-hidden="true" />
@@ -286,6 +287,7 @@ import EmptyMascot from '@/components/EmptyMascot.vue'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import StoryEditModal from '@/components/StoryEditModal.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import GuestHome from '@/components/GuestHome.vue'
 
 gsap.registerPlugin(ScrollTrigger)
 
@@ -553,11 +555,10 @@ function initMotion() {
   if (isReduced()) return // 尊重系统设置，直接停在终态
 
   ctx = gsap.context(() => {
-    // 1) 首屏文字：两行由模糊聚焦入场
+    // 1) 首屏文字：两行依次上浮入场
     if (titleEl.value) {
       gsap.from(titleEl.value.querySelectorAll('.line'), {
         opacity: 0,
-        filter: 'blur(12px)',
         y: 26,
         duration: 0.95,
         stagger: 0.14,
@@ -682,6 +683,7 @@ function initMotion() {
 }
 
 onMounted(async () => {
+  if (notLoggedIn.value) return
   await loadAll()
   await nextTick()
   initMotion()
@@ -794,10 +796,7 @@ onUnmounted(() => {
   line-height: 1.3;
   letter-spacing: 0.01em;
   margin: $space-3 0 $space-4;
-  background: linear-gradient(135deg, var(--text-primary) 0%, var(--primary-text) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--text-primary);
 
   .line {
     display: block;

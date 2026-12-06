@@ -104,6 +104,10 @@
             </div>
           </div>
 
+          <div class="form-aux">
+            <router-link to="/forgot-password">忘记密码？</router-link>
+          </div>
+
           <button type="submit" class="btn-login" :disabled="loading">
             <span class="btn-text">{{ loading ? '登录中…' : '登录' }}</span>
             <div class="btn-hover-content">
@@ -710,6 +714,20 @@ async function handleLogin() {
   cursor: pointer;
   color: var(--text-muted);
   padding: 6px;
+}
+
+.form-aux {
+  text-align: right;
+  margin: -12px 0 16px;
+  font-size: 13px;
+
+  a {
+    color: var(--text-muted);
+
+    &:hover {
+      color: var(--primary-text);
+    }
+  }
 }
 
 /* 按钮：hover 时文字滑出、陶土色背景+箭头滑入 */

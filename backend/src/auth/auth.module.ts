@@ -4,7 +4,6 @@ import { AuthController } from './auth.controller'
 import { UsersModule } from '@users/users.module'
 import { JwtConfigModule } from './jwt-config.module'
 import { PassportModule } from '@nestjs/passport'
-import { JwtStrategy } from './strategies/jwt.strategy'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { User } from '@users/entities/user.entity'
 
@@ -15,7 +14,7 @@ import { User } from '@users/entities/user.entity'
     JwtConfigModule,
     PassportModule,
   ],
-  providers: [AuthService, JwtStrategy],
+  providers: [AuthService],
   controllers: [AuthController],
   exports: [AuthService],
 })

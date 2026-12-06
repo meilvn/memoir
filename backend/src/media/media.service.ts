@@ -149,6 +149,7 @@ export class MediaService {
     if (dto.year) qb.andWhere('m.year = :year', { year: dto.year })
     if (dto.month) qb.andWhere('m.month = :month', { month: dto.month })
     if (dto.day) qb.andWhere('m.day = :day', { day: dto.day })
+    if (dto.albumId) qb.andWhere('m.album_id = :albumId', { albumId: dto.albumId })
     if (dto.mediaType) qb.andWhere('m.media_type = :mediaType', { mediaType: dto.mediaType })
     if (dto.favorite) qb.andWhere('m.is_favorite = 1')
     if (dto.startDate) qb.andWhere('m.taken_at >= :start', { start: dto.startDate })

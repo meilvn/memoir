@@ -1,7 +1,7 @@
 <template>
   <teleport to="body">
     <transition name="confirm">
-      <div v-if="modelValue" class="confirm-overlay" @click.self="cancel">
+      <div v-if="modelValue" class="confirm-overlay">
         <div class="confirm-card card" role="dialog" aria-modal="true" :aria-label="title">
           <div class="confirm-icon">
             <AppIcon name="trash" :size="22" />

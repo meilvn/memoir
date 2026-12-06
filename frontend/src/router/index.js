@@ -21,6 +21,18 @@ const routes = [
     meta: { title: '注册', guest: true },
   },
   {
+    path: '/forgot-password',
+    name: 'ForgotPassword',
+    component: () => import('@/views/ForgotPasswordView.vue'),
+    meta: { title: '找回密码', guest: true },
+  },
+  {
+    path: '/reset-password',
+    name: 'ResetPassword',
+    component: () => import('@/views/ResetPasswordView.vue'),
+    meta: { title: '重置密码', guest: true },
+  },
+  {
     path: '/gallery',
     name: 'Gallery',
     component: () => import('@/views/GalleryView.vue'),
@@ -36,19 +48,40 @@ const routes = [
     path: '/albums/:id',
     name: 'AlbumDetail',
     component: () => import('@/views/AlbumDetailView.vue'),
-    meta: { title: '相册详情', requiresAuth: true },
+    meta: {
+      title: '相册详情',
+      requiresAuth: true,
+      breadcrumb: [
+        { label: '首页', to: '/' },
+        { label: '我的相册', to: '/albums' },
+      ],
+    },
   },
   {
     path: '/gallery/:year/:month/:day',
     name: 'DateMedia',
     component: () => import('@/views/DateMediaView.vue'),
-    meta: { title: '日期媒体', requiresAuth: true },
+    meta: {
+      title: '日期媒体',
+      requiresAuth: true,
+      breadcrumb: [
+        { label: '首页', to: '/' },
+        { label: '回忆画廊', to: '/gallery' },
+      ],
+    },
   },
   {
     path: '/media/:id',
     name: 'MediaDetail',
     component: () => import('@/views/MediaDetailView.vue'),
-    meta: { title: '媒体详情', requiresAuth: true },
+    meta: {
+      title: '媒体详情',
+      requiresAuth: true,
+      breadcrumb: [
+        { label: '首页', to: '/' },
+        { label: '回忆画廊', to: '/gallery' },
+      ],
+    },
   },
   {
     path: '/stories',
@@ -79,6 +112,23 @@ const routes = [
     name: 'Settings',
     component: () => import('@/views/SettingsView.vue'),
     meta: { title: '设置', requiresAuth: true },
+  },
+  {
+    path: '/admin/users',
+    name: 'AdminUsers',
+    component: () => import('@/views/admin/AdminUsersView.vue'),
+    meta: { title: '用户管理', requiresAuth: true, requiresAdmin: true },
+  },
+  {
+    path: '/admin/logs',
+    name: 'AdminLogs',
+    component: () => import('@/views/admin/LogsView.vue'),
+    meta: {
+      title: '操作日志',
+      requiresAuth: true,
+      requiresAdmin: true,
+      breadcrumb: [{ label: '首页', to: '/' }],
+    },
   },
   {
     path: '/:pathMatch(.*)*',

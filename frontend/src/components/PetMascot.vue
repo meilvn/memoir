@@ -1,19 +1,73 @@
 <template>
   <div v-if="visible" ref="el" class="pet"
-       :class="[`c-${color}`, state, { dragging }]"
+       :class="[`c-${color}`, state, { dragging, wiggle }]"
        :style="{ left: pos.x + 'px', top: pos.y + 'px', right: 'auto', bottom: 'auto' }"
        aria-hidden="true"
        @mousedown="onPetDown"
        @mouseenter="onEnterPet"
        @mouseleave="onLeavePet">
-    <i class="ear l"><em /></i><i class="ear r"><em /></i>
-    <i class="belly" />
-    <i class="arm l" /><i class="arm r" />
-    <i class="eye l"><b class="pupil" /><b class="shine" /></i>
-    <i class="eye r"><b class="pupil" /><b class="shine" /></i>
-    <i class="cheek l" /><i class="cheek r" />
-    <i class="mouth" />
-    <i class="foot l" /><i class="foot r" />
+    <svg viewBox="0 0 100 110" class="pet-svg">
+      <ellipse class="ground" cx="50" cy="106" rx="30" ry="3.5" />
+
+      <!-- 小短手 -->
+      <ellipse class="arm l" cx="24" cy="70" rx="5" ry="7.5" />
+      <ellipse class="arm r" cx="76" cy="70" rx="5" ry="7.5" />
+
+      <!-- 菌褶 -->
+      <path class="gill" d="M10,56 Q50,70 90,56 L90,62 Q50,76 10,62 Z" />
+
+      <!-- 菌柄 -->
+      <path class="stem" d="M27,54 L73,54 L70,94 Q50,103 30,94 Z" />
+
+      <!-- 小短脚 -->
+      <ellipse class="foot l" cx="38" cy="99" rx="6" ry="3" />
+      <ellipse class="foot r" cx="62" cy="99" rx="6" ry="3" />
+
+      <!-- 伞盖 -->
+      <path class="cap" d="M6,58 C6,20 26,8 50,8 C74,8 94,20 94,58 Q50,70 6,58 Z" />
+      <circle class="spot s1" cx="30" cy="28" r="6" />
+      <circle class="spot s2" cx="66" cy="22" r="5" />
+      <circle class="spot s3" cx="52" cy="42" r="4.5" />
+
+      <!-- 普通眼睛（跟随鼠标） -->
+      <g class="eye-normal">
+        <g class="eye-l">
+          <circle class="pupil" cx="41" cy="68" r="5.5" />
+          <circle class="shine" cx="39.2" cy="66.2" r="1.8" />
+        </g>
+        <g class="eye-r">
+          <circle class="pupil" cx="59" cy="68" r="5.5" />
+          <circle class="shine" cx="57.2" cy="66.2" r="1.8" />
+        </g>
+      </g>
+
+      <!-- 开心月牙眼 -->
+      <g class="eye-happy">
+        <path d="M35,70 Q41,63 47,70" />
+        <path d="M53,70 Q59,63 65,70" />
+      </g>
+
+      <!-- 睡眠线眼 -->
+      <g class="eye-sleep">
+        <line x1="35" y1="68" x2="47" y2="68" />
+        <line x1="53" y1="68" x2="65" y2="68" />
+      </g>
+
+      <!-- 眩晕螺旋眼 -->
+      <g class="eye-dizzy">
+        <text x="41" y="72" text-anchor="middle">@</text>
+        <text x="59" y="72" text-anchor="middle">@</text>
+      </g>
+
+      <!-- 腮红 -->
+      <ellipse class="cheek l" cx="32" cy="78" rx="4.5" ry="3" />
+      <ellipse class="cheek r" cx="68" cy="78" rx="4.5" ry="3" />
+
+      <!-- 嘴：默认微笑 / 开心张嘴 -->
+      <path class="mouth" d="M46,80 Q50,84 54,80" />
+      <path class="mouth-open" d="M44,79 Q50,88 56,79 Q50,83 44,79 Z" />
+    </svg>
+
     <i v-if="state === 'sleep'" class="zzz">z z z</i>
     <i v-if="hearts" class="heart-pop">♥</i>
     <i v-if="state === 'dizzy'" class="stars">✦ ✦ ✦</i>
@@ -35,6 +89,7 @@ const el = ref(null)
 const state = ref('idle') // idle | happy | shy | sleep | dizzy
 const hearts = ref(false)
 const dragging = ref(false)
+const wiggle = ref(false)
 const pos = ref({ x: 0, y: 0 })
 
 const visible = computed(() => authStore.isLoggedIn && route.name !== 'login' && route.name !== 'register')
@@ -67,7 +122,7 @@ function onMove(e) {
   const dx = e.clientX - cx
   const dy = e.clientY - cy
   const dist = Math.hypot(dx, dy) || 1
-  const max = 2
+  const max = 1.6
   const px = (dx / dist) * Math.min(max, dist / 50)
   const py = (dy / dist) * Math.min(max, dist / 50)
   pet.style.setProperty('--px', px.toFixed(2) + 'px')
@@ -136,19 +191,17 @@ function onPetClick() {
   setTimeout(() => { if (state.value === 'happy') state.value = 'idle' }, 600)
 }
 
-// 随机小动作：歪头/抖耳朵
+// 随机小动作：歪头
 function scheduleWiggle() {
   wiggleTimer = setInterval(() => {
     if (state.value !== 'idle') return
-    const pet = el.value
-    if (!pet) return
-    pet.classList.add('wiggle')
-    setTimeout(() => pet.classList.remove('wiggle'), 700)
+    wiggle.value = true
+    setTimeout(() => (wiggle.value = false), 700)
   }, 5000 + Math.random() * 3000)
 }
 
 onMounted(() => {
-  pos.value = { x: window.innerWidth - 76, y: window.innerHeight - 120 }
+  pos.value = { x: window.innerWidth - 78, y: window.innerHeight - 128 }
   window.addEventListener('mousemove', onMove, { passive: true })
   window.addEventListener('click', onWindowClick)
   scheduleWiggle()
@@ -165,11 +218,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .pet {
   position: fixed;
-  width: 58px;
-  height: 56px;
-  border-radius: 50%;
-  background: #f3d9a4;
-  box-shadow: 0 10px 22px rgba(90, 50, 20, 0.28), inset 0 -5px 10px rgba(0,0,0,0.07);
+  width: 64px;
+  height: 70px;
   z-index: 900;
   cursor: grab;
   user-select: none;
@@ -178,198 +228,86 @@ onBeforeUnmount(() => {
   transform-origin: center bottom;
 }
 .pet:active { cursor: grabbing; }
+.pet-svg { width: 100%; height: 100%; display: block; overflow: visible; }
 
-.c-cream { background: #f3d9a4; }
-.c-peach { background: #f6c2a8; }
-.c-mint { background: #c2e0cd; }
-.c-cocoa { background: #dcb598; }
-
-/* 耳朵 + 粉色内耳 */
-.ear {
-  position: absolute;
-  top: -6px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: inherit;
-  box-shadow: inset 0 -2px 4px rgba(0,0,0,0.08);
-}
-.ear em {
-  position: absolute;
-  inset: 4px 4px 5px 4px;
-  border-radius: 50%;
-  background: rgba(232, 120, 100, 0.4);
-}
-.ear.l { left: 10px; transform: rotate(-10deg); }
-.ear.r { right: 10px; transform: rotate(10deg); }
-
-/* 肚皮 */
-.belly {
-  position: absolute;
-  left: 50%;
-  bottom: 6px;
-  width: 34px;
-  height: 22px;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.35);
-}
-
-/* 小短手 */
-.arm {
-  position: absolute;
-  top: 30px;
-  width: 9px;
-  height: 12px;
-  border-radius: 50%;
-  background: inherit;
-  box-shadow: inset 0 -2px 3px rgba(0,0,0,0.08);
-  transition: transform 0.25s ease;
-}
-.arm.l { left: -3px; transform: rotate(15deg); }
-.arm.r { right: -3px; transform: rotate(-15deg); }
-
-/* 大眼睛（黑瞳 + 高光） */
-.eye {
-  position: absolute;
-  top: 16px;
-  width: 13px;
-  height: 13px;
-}
-.eye.l { left: 15px; }
-.eye.r { right: 15px; }
-.pupil {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: #2d1a12;
-  transform: translate(var(--px, 0), var(--py, 0));
-}
-.shine {
-  position: absolute;
-  top: 2px;
-  left: 3px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #fff;
-  transform: translate(var(--px, 0), var(--py, 0));
-}
-
-/* 腮红 */
-.cheek {
-  position: absolute;
-  top: 32px;
-  width: 8px;
-  height: 5px;
-  border-radius: 50%;
-  background: rgba(232, 120, 100, 0.4);
-  transition: background 0.25s ease;
-}
-.cheek.l { left: 8px; }
-.cheek.r { right: 8px; }
-
-/* 嘴 */
+/* —— 部件配色（项目色板，扁平无渐变）—— */
+.ground { fill: rgba(45, 26, 18, 0.12); }
+.cap { fill: var(--primary); }
+.gill { fill: #e9d6ba; }
+.stem, .arm { fill: #f7eedd; }
+.foot { fill: #d9bfa0; }
+.spot { fill: #fbf4e8; }
+.pupil { fill: #2d2a26; }
+.shine { fill: #fff; }
+.cheek { fill: var(--primary-light); opacity: 0.55; }
 .mouth {
-  position: absolute;
-  bottom: 13px;
-  left: 50%;
-  width: 10px;
-  height: 5px;
-  border: 1.5px solid #6b4a2a;
-  border-top: none;
-  border-radius: 0 0 10px 10px;
-  transform: translateX(-50%);
-  transition: all 0.2s ease;
+  fill: none;
+  stroke: #8a5a3a;
+  stroke-width: 2;
+  stroke-linecap: round;
 }
+.mouth-open { fill: #9a5a44; display: none; }
 
-/* 小短脚 */
-.foot {
-  position: absolute;
-  bottom: -3px;
-  width: 13px;
-  height: 6px;
-  border-radius: 50%;
-  background: rgba(90, 50, 20, 0.22);
-  transition: transform 0.2s ease;
-}
-.foot.l { left: 12px; }
-.foot.r { right: 12px; }
+/* 瞳孔跟随鼠标 */
+.eye-l, .eye-r { transform: translate(var(--px, 0), var(--py, 0)); }
 
-/* ===== 表情 ===== */
-/* 开心：眼睛弯月牙、张嘴笑、挤压弹跳 */
-.pet.happy { animation: happy-jump 0.6s cubic-bezier(0.34, 1.56, 0.64, 1); }
-.pet.happy .pupil { display: none; }
-.pet.happy .shine { display: none; }
-.pet.happy .eye {
-  background: #2d1a12;
-  border-radius: 0 0 13px 13px;
-  height: 7px;
-  top: 20px;
+/* 状态专用眼睛默认隐藏 */
+.eye-happy, .eye-sleep, .eye-dizzy { display: none; }
+.eye-happy path {
+  fill: none;
+  stroke: #2d2a26;
+  stroke-width: 2.6;
+  stroke-linecap: round;
 }
-.pet.happy .arm.r { transform: rotate(-70deg) translateY(-4px); }
-.pet.happy .mouth {
-  width: 12px;
-  height: 8px;
-  border-radius: 0 0 12px 12px;
-  background: #8a3a2a;
+.eye-sleep line {
+  stroke: #2d2a26;
+  stroke-width: 2.4;
+  stroke-linecap: round;
 }
-
-/* 害羞：腮红加深、眼睛看旁边、小手捂脸 */
-.pet.shy .cheek { background: rgba(232, 100, 80, 0.75); }
-.pet.shy .pupil { transform: translate(-2px, 0); }
-.pet.shy .shine { transform: translate(-2px, 0); }
-.pet.shy .arm.l { transform: rotate(-40deg) translate(-2px, -6px); }
-
-/* 睡觉：眼睛变线、Zzz、呼吸起伏 */
-.pet.sleep { animation: sleep-breath 3.4s ease-in-out infinite; }
-.pet.sleep .pupil { display: none; }
-.pet.sleep .shine { display: none; }
-.pet.sleep .eye {
-  top: 20px;
-  height: 2px;
-  background: #6b4a2a;
-  border-radius: 2px;
-}
-.pet.sleep .mouth {
-  width: 6px;
-  height: 5px;
-  border-radius: 50%;
-  bottom: 12px;
-}
-
-/* 眩晕：眼睛变螺旋、晃头 */
-.pet.dizzy { animation: dizzy-shake 0.5s ease-in-out infinite; }
-.pet.dizzy .pupil { display: none; }
-.pet.dizzy .shine { display: none; }
-.pet.dizzy .eye::before {
-  content: '@';
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font-size: 12px;
+.eye-dizzy text {
+  font-size: 10px;
   font-weight: 900;
-  color: #2d1a12;
-}
-.pet.dizzy .mouth {
-  width: 9px;
-  height: 3px;
-  border-radius: 50%;
+  fill: #2d2a26;
+  font-family: 'Segoe UI', sans-serif;
 }
 
-/* 拖拽：四肢悬空乱蹬 */
+/* —— 状态切换 —— */
+/* 开心 */
+.pet.happy { animation: happy-jump 0.6s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.pet.happy .eye-normal { display: none; }
+.pet.happy .eye-happy { display: block; }
+.pet.happy .mouth { display: none; }
+.pet.happy .mouth-open { display: block; }
+.pet.happy .arm.r { transform: rotate(-35deg) translate(-2px, -3px); }
+
+/* 害羞 */
+.pet.shy .cheek { opacity: 0.9; }
+.pet.shy .eye-l { transform: translate(-1.4px, 0); }
+.pet.shy .arm.l { transform: rotate(35deg) translate(2px, -3px); }
+
+/* 睡眠 */
+.pet.sleep { animation: sleep-breath 3.4s ease-in-out infinite; }
+.pet.sleep .eye-normal { display: none; }
+.pet.sleep .eye-sleep { display: block; }
+
+/* 眩晕 */
+.pet.dizzy { animation: dizzy-shake 0.5s ease-in-out infinite; }
+.pet.dizzy .eye-normal { display: none; }
+.pet.dizzy .eye-dizzy { display: block; }
+
+/* 拖拽 */
 .pet.dragging { animation: drag-kick 0.3s ease-in-out infinite; }
 .pet.dragging .foot { animation: feet-kick 0.3s ease-in-out infinite alternate; }
 
 /* 随机歪头 */
 .pet.wiggle { animation: wiggle 0.7s ease; }
 
-/* 气泡 */
+/* —— 气泡 —— */
 .zzz {
   position: absolute;
-  top: -10px;
-  right: -8px;
+  top: -8px;
+  right: -10px;
+  z-index: 6;
   font-size: 11px;
   color: #8a6a4a;
   font-weight: 700;
@@ -378,9 +316,10 @@ onBeforeUnmount(() => {
 }
 .heart-pop {
   position: absolute;
-  top: -16px;
+  top: -14px;
   left: 50%;
-  color: #e87864;
+  z-index: 6;
+  color: var(--primary);
   font-size: 15px;
   animation: heart-rise 0.9s ease-out forwards;
 }
@@ -388,23 +327,24 @@ onBeforeUnmount(() => {
   position: absolute;
   top: -14px;
   left: 50%;
+  z-index: 6;
   transform: translateX(-50%);
   font-size: 12px;
-  color: #e8a83a;
+  color: #c98a3a;
   letter-spacing: 3px;
   animation: stars-spin 0.8s linear infinite;
 }
 
-/* ===== keyframes ===== */
+/* —— keyframes —— */
 @keyframes breathe {
   0%, 100% { transform: scale(1, 1); }
   50% { transform: scale(1.02, 0.98); }
 }
 @keyframes happy-jump {
   0% { transform: translateY(0) scale(1, 1); }
-  25% { transform: translateY(4px) scale(1.1, 0.8); }
-  55% { transform: translateY(-16px) scale(0.95, 1.08); }
-  80% { transform: translateY(0) scale(1.08, 0.9); }
+  25% { transform: translateY(4px) scale(1.1, 0.85); }
+  55% { transform: translateY(-14px) scale(0.95, 1.07); }
+  80% { transform: translateY(0) scale(1.07, 0.92); }
   100% { transform: translateY(0) scale(1); }
 }
 @keyframes sleep-breath {
@@ -442,4 +382,9 @@ onBeforeUnmount(() => {
   from { transform: translateX(-50%) rotate(0deg); }
   to { transform: translateX(-50%) rotate(360deg); }
 }
+
+/* —— 伞盖配色（color 控制伞盖）—— */
+.c-peach .cap { fill: var(--primary-light); }
+.c-mint .cap { fill: var(--accent-mint, #a8d8a8); }
+.c-cocoa .cap { fill: var(--primary-dark); }
 </style>

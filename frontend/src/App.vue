@@ -4,6 +4,7 @@
     <AppNavbar v-if="showNavbar" />
     <div class="app-body">
       <main class="main-content">
+        <AppBreadcrumb v-if="showNavbar" />
         <router-view v-slot="{ Component }">
           <transition name="page" mode="out-in" @enter="onEnter" @leave="onLeave">
             <component :is="Component" />
@@ -25,6 +26,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useRoute } from 'vue-router'
 import AppNavbar from '@/components/AppNavbar.vue'
 import AppFooter from '@/components/AppFooter.vue'
+import AppBreadcrumb from '@/components/AppBreadcrumb.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import PetMascot from '@/components/PetMascot.vue'
 
@@ -145,19 +147,18 @@ html {
   top: 50%;
   transform: translateY(-50%);
   width: 26px;
-  height: 22px;
-  border-radius: 10px 10px 6px 6px;
-  background: #e8c98a;
-  box-shadow: inset 0 -2px 0 rgba(0,0,0,0.05);
+  height: 25px;
+  border-radius: 13px 13px 8px 8px;
+  background: linear-gradient(180deg, var(--primary) 0 55%, #f7eedd 55% 100%);
+  box-shadow: 0 3px 7px rgba(90, 50, 20, 0.18);
 }
 .Vue-Toastification__toast::after {
   content: '• •';
   position: absolute;
-  left: 17px;
-  top: 50%;
-  transform: translateY(-60%);
-  font-size: 10px;
-  letter-spacing: 4px;
+  left: 15px;
+  top: 59%;
+  font-size: 9px;
+  letter-spacing: 3px;
   color: #2d1a12;
 }
 .Vue-Toastification__toast--success::after {
@@ -166,7 +167,7 @@ html {
   letter-spacing: 0;
   left: 50%;
   margin-left: -13px;
-  top: 58%;
+  top: 61%;
 }
 .Vue-Toastification__toast--error::after {
   content: '⌢';
@@ -174,6 +175,6 @@ html {
   letter-spacing: 0;
   left: 50%;
   margin-left: -13px;
-  top: 48%;
+  top: 53%;
 }
 </style>

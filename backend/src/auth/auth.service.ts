@@ -22,7 +22,7 @@ export class AuthService {
         { email: identifier },
       ],
     })
-    if (user && await bcrypt.compare(password, user.passwordHash)) {
+    if (user && await bcrypt.compare(password, user.passwordHash)) {  // 自动进行password的hash值转换并和后对面的hash值进行比较
       const { passwordHash: _, ...result } = user as any
       return result
     }
@@ -34,7 +34,7 @@ export class AuthService {
     if (!user) throw new UnauthorizedException('用户名或密码错误')
 
     const payload = { sub: user.id, username: user.username, role: user.role }
-    const accessToken = this.jwtService.sign(payload)
+    const accessToken = this.jwtService.sign(payload)  // 负责签发token，{ sub, username, role }按 JWT 标准编码
 
     return {
       access_token: accessToken,

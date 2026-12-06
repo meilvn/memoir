@@ -16,9 +16,6 @@ export class Album {
   @Column({ name: 'cover_path', length: 500, nullable: true })
   coverPath: string
 
-  @Column({ name: 'media_type', type: 'varchar', length: 20, nullable: true })
-  mediaType: 'PHOTO' | 'VIDEO' | null
-
   @Column({ name: 'is_public', type: 'boolean', default: false })
   isPublic: boolean
 
@@ -35,6 +32,6 @@ export class Album {
   @UpdateDateColumn({ name: 'updated_at' })
   updatedAt: Date
 
-  @OneToMany(() => Media, (m) => m.album)
+  @OneToMany(() => Media, (m) => m.album) // 第二个参数建立了“反向引用”，TypeORM 由此知道该用 Media.album 对应的外键来关联，也就是@JoinColumn({ name: 'album_id' })
   media: Media[]
 }

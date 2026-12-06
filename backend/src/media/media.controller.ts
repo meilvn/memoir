@@ -12,6 +12,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express'
 import { MediaService } from '@media/media.service'
 import { CurrentUser } from '@common/decorators/current-user.decorator'
+import { AuditLog } from '@common/decorators/audit-log.decorator'
 import { QueryMediaDto } from '@media/dto/query-media.dto'
 
 @Controller('media')
@@ -19,6 +20,7 @@ export class MediaController {
   constructor(private mediaService: MediaService) {}
 
   @Post('upload')
+  @AuditLog('media', 'upload')
   @UseInterceptors(FileInterceptor('file'))
   upload(@UploadedFile() file: Express.Multer.File, @CurrentUser() user: any) {
     return this.mediaService.upload(file, user.sub)
@@ -57,11 +59,13 @@ export class MediaController {
 
   // 收藏/取消收藏（切换）
   @Patch(':id/favorite')
+  @AuditLog('media', 'toggle_favorite')
   toggleFavorite(@Param('id') id: string) {
     return this.mediaService.toggleFavorite(id)
   }
 
   @Delete(':id')
+  @AuditLog('media', 'delete')
   remove(@Param('id') id: string) {
     return this.mediaService.remove(id)
   }

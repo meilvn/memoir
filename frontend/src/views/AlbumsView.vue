@@ -5,33 +5,10 @@
         <p class="eyebrow">Albums</p>
         <h1 class="page-title serif">我的相册</h1>
       </div>
-      <button class="btn btn-primary" @click="showCreate = true">
+      <button class="btn btn-primary" @click="openCreate">
         <AppIcon name="plus" :size="15" />新建相册
       </button>
     </header>
-
-    <!-- 创建相册弹窗 -->
-    <transition name="lb">
-      <div v-if="showCreate" class="modal-overlay" @click.self="showCreate = false">
-        <div class="modal-card card">
-          <h3 class="modal-title">新建相册</h3>
-          <div class="form-group">
-            <label>名称</label>
-            <input v-model="newName" class="input" placeholder="给相册起个名字" />
-          </div>
-          <div class="form-group">
-            <label>描述（可选）</label>
-            <input v-model="newDesc" class="input" placeholder="简短描述" />
-          </div>
-          <div class="modal-actions">
-            <button class="btn btn-secondary" @click="showCreate = false">取消</button>
-            <button class="btn btn-primary" :disabled="!newName.trim() || creating" @click="createAlbum">
-              {{ creating ? '创建中...' : '创建' }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </transition>
 
     <!-- 相册网格 -->
     <div v-if="loading" class="albums-grid">
@@ -68,6 +45,16 @@
       <div class="empty-icon"><AppIcon name="image" :size="28" /></div>
       <p>还没有相册，创建第一个吧！</p>
     </div>
+
+    <!-- 新建 / 编辑相册弹窗（含名称、描述、是否公开） -->
+    <AlbumFormModal v-model="showForm" :album="editingAlbum" :saving="saving" @save="handleSave" />
+
+    <ConfirmDialog
+      v-model="deleteOpen"
+      title="删除相册"
+      :message="`确定删除相册「${deleteTarget?.name || ''}」吗？`"
+      @confirm="executeDelete"
+    />
   </div>
 </template>
 
@@ -78,6 +65,8 @@ import { useMediaStore } from '@/stores/media'
 import { albumsApi } from '@/api'
 import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
+import AlbumFormModal from '@/components/AlbumFormModal.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
 const router = useRouter()
 const mediaStore = useMediaStore()
@@ -85,10 +74,11 @@ const toast = useToast()
 
 const albums = ref([])
 const loading = ref(false)
-const showCreate = ref(false)
-const newName = ref('')
-const newDesc = ref('')
-const creating = ref(false)
+const showForm = ref(false)
+const editingAlbum = ref(null)
+const saving = ref(false)
+const deleteOpen = ref(false)
+const deleteTarget = ref(null)
 
 onMounted(async () => {
   loading.value = true
@@ -101,41 +91,53 @@ onMounted(async () => {
   }
 })
 
-async function createAlbum() {
-  if (!newName.value.trim()) return
-  creating.value = true
-  try {
-    const album = await albumsApi.create({ name: newName.value.trim(), description: newDesc.value.trim() })
-    albums.value.unshift(album)
-    toast.success('相册创建成功')
-    showCreate.value = false
-    newName.value = ''
-    newDesc.value = ''
-  } catch {
-    toast.error('创建失败')
-  } finally {
-    creating.value = false
-  }
+function openCreate() {
+  editingAlbum.value = null
+  showForm.value = true
 }
 
 function editAlbum(album) {
-  const name = prompt('相册名称', album.name)
-  if (name === null) return
-  const desc = prompt('描述', album.description || '')
-  albumsApi.update(album.id, { name: name.trim(), description: desc?.trim() }).then((updated) => {
-    Object.assign(album, updated)
-    toast.success('已更新')
-  }).catch(() => toast.error('更新失败'))
+  editingAlbum.value = album
+  showForm.value = true
 }
 
-async function deleteAlbum(album) {
-  if (!confirm(`确定删除相册「${album.name}」吗？`)) return
+async function handleSave(payload) {
+  saving.value = true
+  const isEdit = !!editingAlbum.value
   try {
-    await albumsApi.remove(album.id)
-    albums.value = albums.value.filter((a) => a.id !== album.id)
+    if (isEdit) {
+      const updated = await albumsApi.update(editingAlbum.value.id, payload)
+      Object.assign(editingAlbum.value, updated)
+      toast.success('已更新')
+    } else {
+      const album = await albumsApi.create(payload)
+      albums.value.unshift(album)
+      toast.success('相册创建成功')
+    }
+    showForm.value = false
+  } catch {
+    toast.error(isEdit ? '更新失败' : '创建失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+function deleteAlbum(album) {
+  deleteTarget.value = album
+  deleteOpen.value = true
+}
+
+async function executeDelete() {
+  const target = deleteTarget.value
+  if (!target) return
+  try {
+    await albumsApi.remove(target.id)
+    albums.value = albums.value.filter((a) => a.id !== target.id)
     toast.success('已删除')
   } catch {
     toast.error('删除失败')
+  } finally {
+    deleteTarget.value = null
   }
 }
 
@@ -166,70 +168,6 @@ function goDetail(id) {
   font-size: $text-3xl;
   font-weight: 600;
   margin: $space-2 0 $space-1;
-}
-
-/* ===== 模态框 ===== */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 2000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(22, 20, 18, 0.6);
-  backdrop-filter: blur(4px);
-  padding: $space-5;
-}
-
-.modal-card {
-  max-width: 420px;
-  width: 100%;
-  padding: $space-6;
-}
-
-.modal-title {
-  font-size: $text-lg;
-  font-weight: 600;
-  margin-bottom: $space-4;
-}
-
-.form-group {
-  margin-bottom: $space-4;
-
-  label {
-    display: block;
-    font-size: $text-sm;
-    color: var(--text-secondary);
-    margin-bottom: 6px;
-  }
-}
-
-.input {
-  width: 100%;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: $radius-sm;
-  background: var(--bg-warm);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: $text-base;
-  transition: $transition-fast;
-
-  &:focus {
-    outline: none;
-    border-color: var(--primary);
-  }
-
-  &::placeholder {
-    color: var(--text-muted);
-  }
-}
-
-.modal-actions {
-  display: flex;
-  gap: $space-3;
-  justify-content: flex-end;
-  margin-top: $space-5;
 }
 
 /* ===== 相册网格 ===== */

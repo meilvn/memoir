@@ -60,7 +60,8 @@
 
     <div class="nav-actions">
       <router-link to="/settings" class="avatar" :title="userStore.user?.nickname || userStore.user?.username">
-        {{ avatarText }}
+        <img v-if="avatarUrl" :src="avatarUrl" alt="头像" />
+        <template v-else>{{ avatarText }}</template>
       </router-link>
       <button class="btn btn-ghost logout-btn" @click="handleLogout">
         <AppIcon name="logout" :size="15" />退出
@@ -73,6 +74,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { fileUrl } from '@/api'
 import { useToast } from 'vue-toastification'
 import AppIcon from './AppIcon.vue'
 
@@ -100,8 +102,9 @@ watch(mobileOpen, (open) => {
 const avatarText = computed(
   () => userStore.user?.nickname?.[0] || userStore.user?.username?.[0] || 'U',
 )
+const avatarUrl = computed(() => fileUrl(userStore.user?.avatarUrl))
 
-const navLinks = [
+const baseNavLinks = [
   { to: '/', icon: 'home', label: '首页' },
   { to: '/gallery', icon: 'image', label: '画廊' },
   { to: '/albums', icon: 'folder', label: '相册' },
@@ -110,6 +113,17 @@ const navLinks = [
   { to: '/timeline', icon: 'clock', label: '时间线' },
   { to: '/stats', icon: 'chart', label: '洞察' },
 ]
+
+// 管理员登录后才展示管理入口
+const navLinks = computed(() => [
+  ...baseNavLinks,
+  ...(userStore.isAdmin
+    ? [
+        { to: '/admin/users', icon: 'user', label: '成员' },
+        { to: '/admin/logs', icon: 'list', label: '日志' },
+      ]
+    : []),
+])
 
 function handleLogout() {
   userStore.logout()
@@ -142,6 +156,14 @@ function handleLogout() {
 
 .avatar {
   text-decoration: none;
+  overflow: hidden;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
 }
 
 .logout-btn {

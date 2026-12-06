@@ -1,18 +1,72 @@
 import { NestFactory } from '@nestjs/core'
-import { AppModule } from './app.module'
-import { ValidationPipe } from '@nestjs/common'
+import { ValidationPipe, Logger } from '@nestjs/common'
 import { NestExpressApplication } from '@nestjs/platform-express'
+import { ConfigService } from '@nestjs/config'
+import { Request, Response, NextFunction } from 'express'
+import { join } from 'path'
+import { AppModule } from './app.module'
+import { StaticAuthGuard } from '@common/guards/static-auth.guard'
+
+const logger = new Logger('Bootstrap')
+
+// 把 CORS_ORIGIN（逗号分隔）解析成白名单。
+// 未配置时仅允许本地开发端口，绝不使用 origin: true（反射任意来源 + 允许凭据 = 任意站点可调用 API）。
+function resolveCorsOrigins(raw?: string): string[] {
+  const fallback = [
+    'http://localhost:5173',
+    'http://localhost:5174',
+    'http://127.0.0.1:5173',
+    'http://127.0.0.1:5174',
+  ]
+  if (!raw) return fallback
+  const list = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  return list.length ? list : fallback
+}
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule)
+  const config = app.get(ConfigService)
+  const isProd = config.get('NODE_ENV') === 'production'
+
   app.enableCors({
-    // 反射请求来源，允许任意 origin（本地开发可能使用 5173/5174 等不同端口或局域网 IP）
-    // 生产环境如需收紧，可改为 origin: ['https://your-domain.com'] 白名单
-    origin: true,
+    origin: resolveCorsOrigins(config.get<string>('CORS_ORIGIN')),
     credentials: true,
   })
-  app.useStaticAssets('uploads', { prefix: '/uploads/' })
-  app.useStaticAssets('thumbnails', { prefix: '/thumbnails/' })
+
+  // 静态资源鉴权：express.static 默认直接吐磁盘文件、绕过 Nest 管道，
+  // 因此必须在挂载静态目录之前插一层守卫，否则未登录用户只要猜到 URL 就能看全部家庭照片。
+  // 注意：顺序不能反，express 按注册顺序匹配中间件。
+  const staticAuth = app.get(StaticAuthGuard)
+  const staticPrefixes = ['/uploads/', '/thumbnails/']
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (!staticPrefixes.some((prefix) => req.path.startsWith(prefix))) return next()
+
+    const ctx = {
+      switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }),
+    } as any
+    Promise.resolve(staticAuth.canActivate(ctx))
+      .then(() => next())
+      .catch((err: any) => {
+        const status = err?.getStatus?.() ?? 401
+        res.status(status).json({ statusCode: status, message: err?.message || '无权访问该资源' })
+      })
+  })
+
+  // 路径基于项目根目录解析，避免受启动时 cwd 影响
+  const rootDir = join(__dirname, '..')
+  for (const dir of ['uploads', 'thumbnails']) {
+    app.useStaticAssets(join(rootDir, dir), {
+      prefix: `/${dir}/`,
+      index: false,
+      fallthrough: false,
+      setHeaders: (res) => res.setHeader('Cache-Control', 'private, max-age=86400'),
+    })
+  }
+
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -20,7 +74,15 @@ async function bootstrap() {
       forbidNonWhitelisted: false,
     }),
   )
-  await app.listen(3000)
-  console.log(`🚀 Server running on http://localhost:3000`)
+
+  app.enableShutdownHooks()
+
+  const port = Number(config.get('PORT')) || 3000
+  await app.listen(port)
+  logger.log(`🚀 Server running on http://localhost:${port} (env=${isProd ? 'production' : 'development'})`)
 }
-bootstrap()
+
+bootstrap().catch((err) => {
+  logger.error('应用启动失败', err instanceof Error ? err.stack : String(err))
+  process.exit(1)
+})

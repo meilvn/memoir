@@ -1,5 +1,5 @@
 import { Type, Transform } from 'class-transformer'
-import { IsOptional, IsInt, IsString, IsEnum, IsBoolean, MaxLength, Min, Max } from 'class-validator'
+import { IsOptional, IsInt, IsString, IsEnum, IsBoolean, IsUUID, MaxLength, Min, Max } from 'class-validator'
 
 export class QueryMediaDto {
   @IsOptional()
@@ -7,6 +7,11 @@ export class QueryMediaDto {
   @Min(1)
   @Type(() => Number)
   year?: number
+
+  // 按相册筛选（相册详情页使用）
+  @IsOptional()
+  @IsUUID('all', { message: 'albumId 必须是合法的 UUID' })
+  albumId?: string
 
   @IsOptional()
   @IsInt()

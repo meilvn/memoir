@@ -1,0 +1,25 @@
+import 'reflect-metadata'
+import { config as loadEnv } from 'dotenv'
+import { DataSource } from 'typeorm'
+import { User } from './src/users/entities/user.entity'
+import { Media } from './src/media/entities/media.entity'
+import { Note } from './src/notes/entities/note.entity'
+import { Album } from './src/albums/entities/album.entity'
+import { OperationLog } from './src/logs/operation-log.entity'
+
+// TypeORM CLI 专用数据源（migration:generate / migration:run / migration:revert）。
+// 应用运行时走 AppModule 里的 TypeOrmModule.forRoot，两者共用同一份实体列表与 env。
+//
+// 说明：typeorm v1 的 CLI 以 ESM 方式直接加载数据源文件，无法加载 .ts，
+// 因此脚本先用 tsconfig.datasource.json 编译到 dist-db/，再对编译产物执行 migration。
+// 这里用相对路径导入，避免依赖 tsconfig 的 paths 别名。
+loadEnv()
+
+export default new DataSource({
+  type: 'better-sqlite3',
+  database: process.env.DATABASE_PATH || './family_memoir.db',
+  entities: [User, Media, Note, Album, OperationLog],
+  migrations: ['dist-db/src/migrations/*.js'],
+  synchronize: false,
+  logging: false,
+})

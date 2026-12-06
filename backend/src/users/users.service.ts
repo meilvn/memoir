@@ -1,7 +1,9 @@
-import { Injectable, ConflictException, NotFoundException, ForbiddenException } from '@nestjs/common'
+import { Injectable, ConflictException, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository } from 'typeorm'
 import * as bcrypt from 'bcrypt'
+import { unlinkSync } from 'fs'
+import { join } from 'path'
 import { User } from '@users/entities/user.entity'
 import { CreateUserDto, UpdateUserRoleDto, UpdateProfileDto, ChangePasswordDto } from '@users/dto/users.dto'
 
@@ -60,6 +62,28 @@ export class UsersService {
     if (dto.nickname !== undefined) user.nickname = dto.nickname
     if (dto.avatarUrl !== undefined) user.avatarUrl = dto.avatarUrl
     return this.usersRepository.save(user)
+  }
+
+  async updateAvatar(userId: string, file?: Express.Multer.File) {
+    if (!file) throw new BadRequestException('请选择要上传的图片')
+    const user = await this.usersRepository.findOne({ where: { id: userId } })
+    if (!user) throw new NotFoundException('用户不存在')
+
+    this.removeLocalAvatar(user.avatarUrl)
+    user.avatarUrl = `/uploads/avatars/${file.filename}`
+    const saved = await this.usersRepository.save(user)
+    const { passwordHash, ...result } = saved as any
+    return result
+  }
+
+  // 仅清理本地上传的旧头像，外链头像不动
+  private removeLocalAvatar(url?: string) {
+    if (!url || !url.startsWith('/uploads/avatars/')) return
+    try {
+      unlinkSync(join(process.cwd(), url.replace(/^\//, '')))
+    } catch {
+      // 文件可能已不存在，忽略
+    }
   }
 
   async changePassword(userId: string, dto: ChangePasswordDto) {

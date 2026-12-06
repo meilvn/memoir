@@ -1,6 +1,20 @@
 import axios from 'axios'
 
-const API_BASE = 'http://localhost:3000'
+export const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3000'
+
+function currentToken() {
+  return localStorage.getItem('token') || ''
+}
+
+// 静态资源（照片/缩略图/头像）后端已开启鉴权。
+// <img>/<video> 无法携带 Authorization 头，因此这里统一追加 ?token=<jwt>。
+export function fileUrl(path) {
+  if (!path) return ''
+  if (/^https?:\/\//i.test(path)) return path
+  const token = currentToken()
+  const sep = path.includes('?') ? '&' : '?'
+  return token ? `${API_BASE}${path}${sep}token=${encodeURIComponent(token)}` : `${API_BASE}${path}`
+}
 
 export const api = axios.create({
   baseURL: API_BASE,
@@ -20,16 +34,19 @@ api.interceptors.response.use(
   (response) => response.data,
   (error) => {
     const url = error.config?.url || ''
+    const status = error.response?.status
     // 401 且不是登录/注册接口本身：清掉登录态并跳登录页
     // （覆盖 token 过期、以及本地残留脏 token 的情况）
-    if (error.response?.status === 401 && !url.includes('/auth/')) {
+    if (status === 401 && !url.includes('/auth/')) {
       localStorage.removeItem('token')
       localStorage.removeItem('auth')
       if (location.pathname !== '/login') {
         location.href = `/login?redirect=${encodeURIComponent(location.pathname)}`
       }
     }
-    const msg = error.response?.data?.message || error.message || '请求失败'
+    // 校验错误时后端的 message 是数组，统一拼成可读文本，页面 catch 时可直接展示
+    const raw = error.response?.data?.message
+    error.message = (Array.isArray(raw) ? raw.join('; ') : raw) || error.message || '请求失败'
     return Promise.reject(error)
   }
 )
@@ -72,11 +89,22 @@ export const notesApi = {
 export const usersApi = {
   getMe: () => api.get('/users/me'),
   updateProfile: (data) => api.patch('/users/me', data),
+  uploadAvatar: (file) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api.post('/users/me/avatar', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
   changePassword: (data) => api.post('/users/me/change-password', data),
   getAll: () => api.get('/users'),
   create: (data) => api.post('/users', data),
   updateRole: (id, role) => api.patch(`/users/${id}/role`, { role }),
   remove: (id) => api.delete(`/users/${id}`),
+}
+
+export const logsApi = {
+  findAll: (params) => api.get('/admin/logs', { params }),
 }
 
 export const albumsApi = {

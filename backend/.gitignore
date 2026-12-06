@@ -13,3 +13,4 @@ thumbnails/*
 
 # 构建产物
 *.tsbuildinfo
+dist-db

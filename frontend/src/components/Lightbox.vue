@@ -1,7 +1,7 @@
 <template>
   <teleport to="body">
     <transition name="lb">
-      <div v-if="visible" class="lightbox" @click.self="close">
+      <div v-if="visible" class="lightbox">
         <!-- 顶栏 -->
         <header class="lb-top">
           <div class="lb-counter">

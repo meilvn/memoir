@@ -7,13 +7,29 @@
       <h2 class="section-title"><AppIcon name="user" :size="16" />个人资料</h2>
       <div class="settings-card card">
         <div class="profile-row">
-          <div class="profile-avatar">
-            {{ avatarText }}
-          </div>
+          <button
+            type="button"
+            class="profile-avatar"
+            :disabled="uploading"
+            title="更换头像"
+            @click="fileInput?.click()"
+          >
+            <img v-if="avatarUrl" :src="avatarUrl" alt="头像" />
+            <span v-else>{{ avatarText }}</span>
+            <span class="avatar-mask"><AppIcon name="camera" :size="16" /></span>
+          </button>
+          <input
+            ref="fileInput"
+            class="file-input"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            @change="onAvatarChange"
+          />
           <div class="profile-info">
             <p class="profile-name">{{ authStore.user?.nickname || authStore.user?.username || '用户' }}</p>
             <p class="profile-email">{{ authStore.user?.email || '' }}</p>
             <span class="profile-role">{{ roleLabel }}</span>
+            <p class="profile-hint">点击头像更换，支持 JPG / PNG / WebP / GIF，不超过 5MB</p>
           </div>
         </div>
       </div>
@@ -95,6 +111,13 @@
         </div>
         <div class="setting-item">
           <div class="setting-info">
+            <p class="setting-label">修改密码</p>
+            <p class="setting-desc">定期更换密码，保护账号安全</p>
+          </div>
+          <button class="btn btn-ghost" @click="pwdOpen = true">修改</button>
+        </div>
+        <div class="setting-item">
+          <div class="setting-info">
             <p class="setting-label">退出登录</p>
             <p class="setting-desc">清除本地登录状态</p>
           </div>
@@ -102,16 +125,20 @@
         </div>
       </div>
     </section>
+
+    <ChangePasswordModal v-model="pwdOpen" :saving="pwdSaving" @save="handleChangePassword" />
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
 import { useToast } from 'vue-toastification'
+import { usersApi, fileUrl } from '@/api'
 import AppIcon from '@/components/AppIcon.vue'
+import ChangePasswordModal from '@/components/ChangePasswordModal.vue'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -124,9 +151,60 @@ const themeOptions = [
   { value: 'system', label: '跟随系统' },
 ]
 
-const avatarText = ref(
-  authStore.user?.nickname?.[0] || authStore.user?.username?.[0] || 'U',
+const avatarText = computed(
+  () => authStore.user?.nickname?.[0] || authStore.user?.username?.[0] || 'U',
 )
+const avatarUrl = computed(() => fileUrl(authStore.user?.avatarUrl))
+
+const fileInput = ref(null)
+const uploading = ref(false)
+
+const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+const AVATAR_MAX_SIZE = 5 * 1024 * 1024
+
+async function onAvatarChange(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  if (!AVATAR_TYPES.includes(file.type)) {
+    toast.error('仅支持 JPG / PNG / WebP / GIF 图片')
+    return
+  }
+  if (file.size > AVATAR_MAX_SIZE) {
+    toast.error('图片不能超过 5MB')
+    return
+  }
+
+  uploading.value = true
+  try {
+    const user = await usersApi.uploadAvatar(file)
+    authStore.setUser(user)
+    toast.success('头像已更新')
+  } catch (err) {
+    const msg = err.response?.data?.message
+    toast.error(typeof msg === 'string' ? msg : '头像上传失败')
+  } finally {
+    uploading.value = false
+  }
+}
+
+// ===== 修改密码 =====
+const pwdOpen = ref(false)
+const pwdSaving = ref(false)
+
+async function handleChangePassword({ currentPassword, newPassword }) {
+  pwdSaving.value = true
+  try {
+    const data = await usersApi.changePassword({ currentPassword, newPassword })
+    toast.success(data.message || '密码已更新')
+    pwdOpen.value = false
+  } catch (err) {
+    const msg = err.response?.data?.message
+    toast.error(Array.isArray(msg) ? msg[0] : msg || '密码修改失败')
+  } finally {
+    pwdSaving.value = false
+  }
+}
 
 const roleLabel = {
   ADMIN: '管理员',
@@ -309,9 +387,13 @@ function handleLogout() {
 }
 
 .profile-avatar {
-  width: 56px;
-  height: 56px;
+  position: relative;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: none;
   border-radius: 50%;
+  overflow: hidden;
   background: var(--primary);
   color: #fff;
   display: grid;
@@ -320,6 +402,43 @@ function handleLogout() {
   font-weight: 600;
   font-family: $font-serif;
   flex-shrink: 0;
+  cursor: pointer;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  &:disabled {
+    cursor: progress;
+  }
+
+  &:hover .avatar-mask {
+    opacity: 1;
+  }
+}
+
+.avatar-mask {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.42);
+  color: #fff;
+  opacity: 0;
+  transition: $transition-fast;
+}
+
+.file-input {
+  display: none;
+}
+
+.profile-hint {
+  font-size: $text-xs;
+  color: var(--text-muted);
+  margin-top: 6px;
 }
 
 .profile-name {

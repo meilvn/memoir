@@ -1,6 +1,6 @@
 <template>
   <teleport to="body">
-    <div v-if="modelValue" class="story-modal-overlay" @click.self="close">
+    <div v-if="modelValue" class="story-modal-overlay">
       <transition name="modal">
         <div v-if="modelValue" class="story-modal card">
           <div class="modal-header">
