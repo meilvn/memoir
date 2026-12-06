@@ -44,9 +44,20 @@ export const useMediaStore = defineStore('media', () => {
     items.value = items.value.filter((m) => m.id !== id)
   }
 
+  // 首页轮播池：后端随机返回的照片数组。
+  // 失败时返回空数组，由调用方决定是否退化（不轮播），绝不抛错阻断首页其他模块。
+  async function fetchRandomMedia(limit = 20) {
+    try {
+      const list = await mediaApi.getRandom(limit)
+      return Array.isArray(list) ? list.filter((m) => m?.thumbnailPath) : []
+    } catch {
+      return []
+    }
+  }
+
   function getMediaUrl(path) {
     return fileUrl(path)
   }
 
-  return { items, years, timeline, total, loading, fetchMedia, fetchYears, fetchTimeline, uploadMedia, removeMedia, getMediaUrl }
+  return { items, years, timeline, total, loading, fetchMedia, fetchRandomMedia, fetchYears, fetchTimeline, uploadMedia, removeMedia, getMediaUrl }
 })

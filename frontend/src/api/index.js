@@ -67,6 +67,8 @@ export const mediaApi = {
     })
   },
   findAll: (params) => api.get('/media', { params }),
+  // 随机照片（首页轮播池）：返回数组，非分页结构
+  getRandom: (limit = 20) => api.get('/media/random', { params: { limit } }),
   getOne: (id) => api.get(`/media/${id}`),
   toggleFavorite: (id) => api.patch(`/media/${id}/favorite`),
   getYears: () => api.get('/media/years'),

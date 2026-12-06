@@ -217,6 +217,20 @@ export class MediaService {
     return { items, total, page, limit, totalPages: Math.ceil(total / limit) }
   }
 
+  // 随机取 n 张照片作为首页轮播池（只取照片，视频的截图帧不适合做封面轮播）。
+  // ORDER BY RANDOM() 会全表扫描 + 排序，本项目规模（万级以内）毫秒级即可完成；
+  // 若将来数据量到十万级，需改为「先随机定位 id 再 IN 查询」的写法。
+  async randomPick(n: number) {
+    const limit = Math.min(Math.max(Number(n) || 20, 1), 50)
+    return this.mediaRepository
+      .createQueryBuilder('m')
+      .where('m.thumbnail_path IS NOT NULL')
+      .andWhere("m.media_type = 'PHOTO'")
+      .orderBy('RANDOM()')
+      .take(limit)
+      .getMany()
+  }
+
   // 收藏/取消收藏：切换布尔值并返回最新状态
   // 注意：不要写成「findOne -> 取反 -> save」。那样在并发（双击、批量收藏、重试）时
   // 两个请求会读到同一个旧值，各自取反后写回，导致丢更新。

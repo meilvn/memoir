@@ -52,6 +52,13 @@ export class MediaController {
     return this.mediaService.getStats()
   }
 
+  // 随机照片（首页轮播池）。必须定义在 @Get(':id') 之前，
+  // 否则 "random" 会被当成 id 命中通配路由。
+  @Get('random')
+  getRandom(@Query('limit') limit?: string) {
+    return this.mediaService.randomPick(Number(limit) || 20)
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.mediaService.findOne(id)

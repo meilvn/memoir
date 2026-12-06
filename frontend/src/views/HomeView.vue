@@ -33,16 +33,54 @@
           </dl>
         </div>
 
-        <figure
-          v-if="coverMedia"
+        <div
+          v-if="heroLayers.length"
           ref="heroPhotoEl"
-          class="hero-photo"
-          v-focusable
-          @click="router.push(`/media/${coverMedia.id}`)"
+          class="hero-photo-wrap"
+          @mouseenter="pauseCarousel"
+          @mouseleave="resumeCarousel"
         >
-          <img :src="mediaStore.getMediaUrl(coverMedia.thumbnailPath)" :alt="coverMedia.filename" />
-          <figcaption>{{ formatDate(coverMedia.takenAt) }}</figcaption>
-        </figure>
+          <figure
+            class="hero-photo"
+            v-focusable
+            @click="openCurrentPhoto"
+          >
+            <!-- 用数组渲染图层：切换时追加一层，动画结束后只保留最后一层。
+                 绝不要在 JS 里手动 insertBefore —— Vue 不知道它插入的节点，
+                 patch 时会把位置算错，导致旧图层越积越多。 -->
+            <img
+              v-for="layer in heroLayers"
+              :key="layer.key"
+              :ref="(el) => setLayerRef(el, layer.key)"
+              class="hero-photo-img"
+              :class="{ 'is-current': layer.key === currentLayerKey }"
+              :src="layer.src"
+              :alt="layer.alt"
+              @error="onLayerError(layer.key)"
+            />
+            <figcaption>{{ formatDate(captionDate || coverMedia?.takenAt) }}</figcaption>
+          </figure>
+
+          <!-- 左右切换：悬停整块区域时显现，垂直居中 -->
+          <template v-if="canRotate">
+            <button
+              class="hero-nav hero-nav-prev"
+              type="button"
+              aria-label="上一张"
+              @click.stop="stepCarousel(-1)"
+            >
+              <AppIcon name="chevronLeft" :size="16" />
+            </button>
+            <button
+              class="hero-nav hero-nav-next"
+              type="button"
+              aria-label="下一张"
+              @click.stop="stepCarousel(1)"
+            >
+              <AppIcon name="chevronRight" :size="16" />
+            </button>
+          </template>
+        </div>
       </div>
     </header>
 
@@ -345,7 +383,271 @@ const quickCards = [
 ]
 
 // 首屏实体照片：优先最近一张，其次最早的故事封面
-const coverMedia = computed(() => recentMedia.value[0] || stories.value[0]?.media || null)
+/* ===== 首屏轮播池 =====
+ * 来源：后端 /media/random（全库随机照片）。
+ * 策略：登录后一次取 INITIAL_POOL 张，本地定时轮播；剩 REFILL_AT 张时后台补货，
+ *      保证不出现「循环回同一张」的空档。接口失败则退化为「只显示一张」。
+ */
+const INITIAL_POOL = 20
+const REFILL_SIZE = 10
+const REFILL_AT = 3
+const ROTATE_MS = 6000
+const MAX_POOL = 60
+
+const carouselPool = ref([])
+const carouselIndex = ref(0)
+const carouselPaused = ref(false)
+let rotateTimer = null
+let carouselTween = null
+let refilling = false
+// 记录当前显示的照片 id：切换期间 coverMedia 已被替换，但动画结束前点击应跳当前可见的那张
+const currentPhotoId = ref(null)
+
+/* 图层数组：由 Vue 渲染，最多保持 2 层（当前 + 正在进入的）。
+ * 切换时 push 一层，动画结束后只保留最后那一层。
+ * 这样做的好处：Vue 完全知道 DOM 里有几个节点，不会在 patch 时算错位置。
+ */
+const heroLayers = ref([])
+let layerSeq = 0
+const currentLayerKey = ref(null)
+
+function setLayerRef(el, key) {
+  if (!el) return
+  layerRefs.set(key, el)
+}
+const layerRefs = new Map()
+
+// 池子至少 2 张才轮播；少于 2 张时完全退化为静态一张
+const canRotate = computed(() => authStore.isLoggedIn && carouselPool.value.length > 1)
+
+const coverMedia = computed(() => {
+  const pool = carouselPool.value
+  if (pool.length) return pool[carouselIndex.value % pool.length]
+  // 兜底：轮播池为空（接口失败 / 无照片）时沿用原有逻辑
+  return recentMedia.value[0] || stories.value[0]?.media || null
+})
+
+// 日期单独跟随：动画中途先切到新图，日期延迟一点再变
+const captionDate = ref(null)
+
+function openCurrentPhoto() {
+  const id = currentPhotoId.value || coverMedia.value?.id
+  if (id) router.push(`/media/${id}`)
+}
+
+// 某个图层加载失败：清掉它，若是当前层则跳过这张继续
+function onLayerError(key) {
+  const layer = heroLayers.value.find((l) => l.key === key)
+  if (!layer) return
+  // 失败层移出数组（Vue 会移除对应 DOM）
+  heroLayers.value = heroLayers.value.filter((l) => l.key !== key)
+  layerRefs.delete(key)
+  if (key === currentLayerKey.value) {
+    const badIndex = carouselPool.value.findIndex((m) => m.id === layer.mediaId)
+    if (badIndex >= 0) carouselPool.value.splice(badIndex, 1)
+    if (carouselPool.value.length > 1) stepCarousel(1)
+  }
+}
+
+function makeLayer(media) {
+  return {
+    key: `L${++layerSeq}`,
+    mediaId: media.id,
+    src: mediaStore.getMediaUrl(media.thumbnailPath),
+    alt: media.filename || '',
+  }
+}
+
+async function loadCarouselPool() {
+  const list = await mediaStore.fetchRandomMedia(INITIAL_POOL)
+  if (!list.length) return
+
+  carouselPool.value = list
+  carouselIndex.value = 0
+  currentPhotoId.value = list[0].id
+  captionDate.value = list[0].takenAt
+  // 初始只放一层
+  heroLayers.value = [makeLayer(list[0])]
+  currentLayerKey.value = heroLayers.value[0].key
+}
+
+// 轮播池不可用时，用最近回忆 / 故事封面兜底渲染静态一张，
+// 保证首屏照片区域不会因为接口失败而整体空白。
+function fallbackCover() {
+  if (heroLayers.value.length) return
+  const m = recentMedia.value[0] || stories.value[0]?.media
+  if (!m?.thumbnailPath) return
+  heroLayers.value = [makeLayer(m)]
+  currentLayerKey.value = heroLayers.value[0].key
+  captionDate.value = m.takenAt
+  currentPhotoId.value = m.id
+}
+
+// 预加载：切换前先把下一张图塞进浏览器缓存，避免淡入时才拉取
+function preloadNext() {
+  const pool = carouselPool.value
+  if (pool.length < 2) return
+  const next = pool[(carouselIndex.value + 1) % pool.length]
+  const url = mediaStore.getMediaUrl(next.thumbnailPath)
+  if (url) new Image().src = url
+}
+
+// 补货：快播完时后台追加，按 id 去重，避免重复出现
+async function refillPool() {
+  if (refilling) return
+  refilling = true
+  try {
+    const more = await mediaStore.fetchRandomMedia(REFILL_SIZE)
+    if (!more.length) return
+    const seen = new Set(carouselPool.value.map((m) => m.id))
+    const fresh = more.filter((m) => !seen.has(m.id))
+    if (!fresh.length) return
+
+    carouselPool.value.push(...fresh)
+    // 池子过长时裁掉已播过的部分，保持索引指向当前这张
+    if (carouselPool.value.length > MAX_POOL) {
+      const drop = carouselPool.value.length - 40
+      carouselPool.value.splice(0, drop)
+      carouselIndex.value = Math.max(carouselIndex.value - drop, 0)
+    }
+  } finally {
+    refilling = false
+  }
+}
+
+function startAutoRotate() {
+  stopAutoRotate()
+  if (!canRotate.value || isReduced()) return
+  rotateTimer = setInterval(() => {
+    // 悬停中 / 页面不可见 / 已有转场在跑时不自动切
+    if (carouselPaused.value || document.hidden || carouselTween?.isActive()) return
+    stepCarousel(1)
+  }, ROTATE_MS)
+}
+
+function stopAutoRotate() {
+  if (rotateTimer) {
+    clearInterval(rotateTimer)
+    rotateTimer = null
+  }
+}
+
+function pauseCarousel() {
+  carouselPaused.value = true
+}
+
+function resumeCarousel() {
+  carouselPaused.value = false
+}
+
+/* 切换核心：方案三「拍立得卡片甩入」
+ * 新图带旋转从侧下方甩入并回弹，终点即静态姿态；旧图向上淡出。
+ *
+ * 实现要点：
+ * 1. 图层由 Vue 的 v-for 渲染（heroLayers），绝不在 JS 里 insertBefore，
+ *    否则 Vue patch 时会算错节点位置，导致旧图层越积越多。
+ * 2. GSAP 只负责给「已存在的 DOM 节点」加动画，不负责增删节点。
+ * 3. 动画结束后把数组裁到只剩最后一层，Vue 自动移除旧节点。
+ */
+function stepCarousel(dir) {
+  const pool = carouselPool.value
+  if (pool.length < 2) return
+  if (carouselTween?.isActive()) return
+
+  const nextIndex = (carouselIndex.value + dir + pool.length) % pool.length
+  const nextData = pool[nextIndex]
+  const nextUrl = mediaStore.getMediaUrl(nextData.thumbnailPath)
+  if (!nextUrl) return
+
+  const oldLayer = heroLayers.value[heroLayers.value.length - 1]
+  if (!oldLayer) return
+
+  // 1) 先把新层加入数组，Vue 会渲染出新的 <img>
+  const newLayer = makeLayer(nextData)
+  heroLayers.value = [...heroLayers.value, newLayer]
+
+  // 2) 等 Vue 把 DOM 渲染出来（nextTick 之后 ref 才可用）
+  nextTick(() => {
+    const oldEl = layerRefs.get(oldLayer.key)
+    const newEl = layerRefs.get(newLayer.key)
+    if (!oldEl || !newEl) {
+      // DOM 没准备好：回滚，避免卡在中间态
+      heroLayers.value = [oldLayer]
+      return
+    }
+
+    // 新层先设好起始状态，避免「原尺寸闪一下」
+    gsap.set(newEl, { x: dir * 90, y: 28, rotate: dir * 9, scale: 0.94, opacity: 0 })
+
+    const play = () => {
+      carouselIndex.value = nextIndex
+      currentPhotoId.value = nextData.id
+      currentLayerKey.value = newLayer.key
+
+      carouselTween = gsap
+        .timeline({
+          onComplete: () => {
+            // 只保留最新一层，Vue 自动移除旧的 DOM 节点
+            heroLayers.value = [newLayer]
+            gsap.set(newEl, { clearProps: 'all' })
+            carouselTween = null
+            preloadNext()
+            if (pool.length - carouselIndex.value <= REFILL_AT) refillPool()
+          },
+        })
+        // 旧相纸：向上退场 + 缩小淡出，让位给新相纸
+        .to(
+          oldEl,
+          { opacity: 0, y: -26, scale: 0.94, duration: 0.4, ease: 'power2.in' },
+          0,
+        )
+        .to(
+          newEl,
+          { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1, duration: 0.8, ease: 'back.out(1.5)' },
+          0.1,
+        )
+
+      // 日期错开 0.2s，做出层次
+      const cap = heroPhotoEl.value?.querySelector('figcaption')
+      if (cap) {
+        gsap.to(cap, {
+          opacity: 0,
+          y: 4,
+          duration: 0.2,
+          ease: 'power1.in',
+          delay: 0.18,
+          onComplete: () => {
+            captionDate.value = nextData.takenAt
+            gsap.fromTo(
+              cap,
+              { opacity: 0, y: -4 },
+              { opacity: 1, y: 0, duration: 0.3, ease: 'power2.out', clearProps: 'opacity,transform' },
+            )
+          },
+        })
+      }
+    }
+
+    // 3) 等新图解码完成再播动画，避免空白帧
+    if (newEl.complete && newEl.naturalWidth > 0) {
+      play()
+    } else {
+      newEl.addEventListener('load', play, { once: true })
+      newEl.addEventListener(
+        'error',
+        () => {
+          // 这一张失败：撤掉新层，跳过它继续下一张
+          heroLayers.value = [oldLayer]
+          layerRefs.delete(newLayer.key)
+          const badIndex = pool.findIndex((m) => m.id === nextData.id)
+          if (badIndex >= 0) pool.splice(badIndex, 1)
+          if (pool.length > 1) stepCarousel(dir)
+        },
+        { once: true },
+      )
+    }
+  })
+}
 
 const startYear = computed(() => stats.value.span?.from || '—')
 
@@ -421,6 +723,9 @@ async function loadAll() {
   otdLoading.value = true
   recentLoading.value = true
   try {
+    // 轮播池与其他模块并行加载，失败不影响首页其余部分
+    loadCarouselPool()
+
     const [statsRes, otdRes, mediaRes, storiesRes] = await Promise.allSettled([
       mediaApi.getStats(),
       mediaApi.getOnThisDay(),
@@ -577,16 +882,23 @@ function initMotion() {
     }
 
     // 2) 首屏实体照片：从下方浮起并旋正
-    if (heroPhotoEl.value) {
+    // 注意：入场动画作用在外层 .hero-photo（figure）上，
+    //      而轮播转场作用在内层 .hero-photo-img 上，两者互不覆盖。
+    const heroFigure = heroPhotoEl.value?.querySelector('.hero-photo')
+    if (heroFigure) {
       gsap.fromTo(
-        heroPhotoEl.value,
+        heroFigure,
         { y: 26, opacity: 0, rotate: 0, scale: 0.96 },
         { y: 0, opacity: 1, rotate: -2.6, scale: 1, duration: 1.1, delay: 0.15, ease: 'power3.out' },
       )
       // 动画结束后交还 CSS，保证 hover 的 rotate/位移还能生效
       gsap.delayedCall(1.3, () => {
-        if (heroPhotoEl.value) gsap.set(heroPhotoEl.value, { clearProps: 'transform,opacity' })
+        if (heroFigure) gsap.set(heroFigure, { clearProps: 'transform,opacity' })
+        // 入场结束，开始自动轮播
+        startAutoRotate()
       })
+    } else {
+      startAutoRotate()
     }
 
     // 3) 数字递增：沿用现有 countUp，不另造一套
@@ -682,14 +994,50 @@ function initMotion() {
   }, rootEl.value)
 }
 
+/* ===== 轮播的环境联动 ===== */
+// 标签页切到后台时定时器仍在跑，回来会「跳」好几张；这里统一挂起/恢复
+function onVisibilityChange() {
+  if (document.hidden) {
+    pauseCarousel()
+  } else {
+    resumeCarousel()
+  }
+}
+
+// 键盘左右切换（仅在首页且未聚焦输入框时生效）
+function onKeydown(e) {
+  if (!canRotate.value) return
+  const tag = e.target?.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault()
+    stepCarousel(-1)
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault()
+    stepCarousel(1)
+  }
+}
+
 onMounted(async () => {
   if (notLoggedIn.value) return
   await loadAll()
   await nextTick()
+  // 轮播池拿不到时用最近照片兜底，避免照片区空白
+  fallbackCover()
   initMotion()
+  // 池子可能有延迟，轮播启动交由 initMotion 里的入场动画结束后触发，
+  // 若入场动画因 reduced-motion 被跳过，则这里兜底启动
+  if (isReduced()) startAutoRotate()
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('keydown', onKeydown)
 })
 
 onUnmounted(() => {
+  stopAutoRotate()
+  carouselTween?.kill()
+  carouselTween = null
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  window.removeEventListener('keydown', onKeydown)
   if (ctx) ctx.revert()
 })
 </script>
@@ -839,41 +1187,147 @@ onUnmounted(() => {
 }
 
 /* 首屏实体照片 */
-.hero-photo {
+/* 外层：定位 + hover 热区（左右按钮挂在这里） */
+.hero-photo-wrap {
   position: relative;
   justify-self: end;
   width: 320px;
-  background: var(--bg-card);
-  padding: 12px 12px 46px;
+}
+
+/* 内层 figure：只负责「尺寸舞台」+ 静态姿态，本身不再是白纸。
+ * 白边（拍立得相纸）改由每个图片图层自带，这样切换时白边与照片一起甩入。
+ */
+.hero-photo {
+  position: relative;
+  width: 100%;
+  margin: 0;
+  /* 白纸底色去掉：相纸效果由图层 border 提供 */
+  background: transparent;
+  padding: 0;
   border-radius: 4px;
-  box-shadow: 0 26px 60px rgba(45, 42, 38, 0.18), 0 6px 14px rgba(45, 42, 38, 0.08);
   transform: rotate(-2.6deg);
   cursor: pointer;
-  transition: transform 0.4s $ease-out, box-shadow 0.4s $ease-out;
+  transition: transform 0.4s $ease-out;
+  /* 图层自带阴影，figure 不再裁剪，白边才能跟着图片飞出 */
+  overflow: visible;
 
-  img {
-    width: 100%;
-    aspect-ratio: 3 / 4;
-    object-fit: cover;
+  /* 尺寸占位：figure 内所有 img 都是绝对定位，
+   * 需要一个文档流内的元素把舞台撑到「照片 3:4 + 四周白边」。
+   * --photo-border / --photo-border-bottom 同时被图片层复用，保证两者严丝合缝。
+   */
+  --photo-border: 12px;
+  --photo-border-bottom: 46px;
+
+  /* 撑出整张相纸的高度：照片区 3:4 + 上下白边。
+   * 图片层随后用 inset:0 铺满，border 在内部吃掉白边，两者严丝合缝。
+   */
+  &::before {
+    content: '';
     display: block;
-    filter: saturate(0.92) contrast(0.96);
+    width: 100%;
+    padding-top: calc(100% * 4 / 3 + var(--photo-border) + var(--photo-border-bottom));
   }
 
+  /* 整张相纸的尺寸 = 320 宽 × photoH 高。
+   * 关键：用 box-sizing: border-box + inset: 0 铺满 figure，
+   *       border 从内部吃掉空间，照片区自然等于「相纸 - 白边」，
+   *       无需任何 calc 反算，也不会溢出一像素。
+   */
+  .hero-photo-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    border: var(--photo-border) solid var(--bg-card);
+    border-bottom-width: var(--photo-border-bottom);
+    border-radius: 4px;
+    object-fit: cover;
+    object-position: center;
+    display: block;
+    max-width: none;      /* 覆盖全局 img { max-width: 100% } */
+    filter: saturate(0.92) contrast(0.96);
+    will-change: opacity, transform;
+    box-shadow: 0 26px 60px rgba(45, 42, 38, 0.18), 0 6px 14px rgba(45, 42, 38, 0.08);
+  }
+
+  /* 后出现的图层盖在前一层之上 */
+  .hero-photo-img + .hero-photo-img {
+    z-index: 2;
+  }
+
+  /* 日期落在下方白边区域内（白边高 46px，居中偏上一点） */
   figcaption {
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 13px;
+    bottom: 14px;
     text-align: center;
     font-family: $font-serif;
     font-size: $text-xs;
     letter-spacing: 0.08em;
     color: var(--text-muted);
+    z-index: 3;
+    pointer-events: none;
   }
 
+  /* hover：整张相纸轻微立起。阴影转移到图层上，
+   * 这里用 ::before 的 translate 无法带动图层，故改用「抬升整块」的方式。
+   */
   &:hover {
     transform: rotate(-1.2deg) translateY(-3px);
-    box-shadow: 0 30px 66px rgba(45, 42, 38, 0.24), 0 8px 16px rgba(45, 42, 38, 0.1);
+  }
+}
+
+/* 左右切换按钮：悬浮整块区域才显现，垂直居中 */
+.hero-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: $radius-full;
+  background: rgba(28, 25, 22, 0.42);
+  color: #fff;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.24s $ease-out, background 0.2s ease, visibility 0.24s;
+  z-index: 4;
+
+  &:hover {
+    background: rgba(28, 25, 22, 0.7);
+  }
+
+  &:focus-visible {
+    opacity: 1;
+    visibility: visible;
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+}
+
+.hero-nav-prev {
+  left: -14px;
+}
+
+.hero-nav-next {
+  right: -14px;
+}
+
+.hero-photo-wrap:hover .hero-nav,
+.hero-photo-wrap:focus-within .hero-nav {
+  opacity: 1;
+  visibility: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-nav {
+    transition: none;
   }
 }
 
@@ -1403,10 +1857,24 @@ onUnmounted(() => {
     gap: $space-5;
   }
 
-  .hero-photo {
+  .hero-photo-wrap {
     justify-self: start;
     width: 220px;
     order: -1;
+  }
+
+  /* 触屏设备没有 hover，按钮常驻但降为半透明 */
+  .hero-nav {
+    opacity: 0.85;
+    visibility: visible;
+  }
+
+  .hero-nav-prev {
+    left: -8px;
+  }
+
+  .hero-nav-next {
+    right: -8px;
   }
 
   .hero-title {
