@@ -26,13 +26,39 @@ function resolveCorsOrigins(raw?: string): string[] {
   return list.length ? list : fallback
 }
 
+// 开发环境下允许局域网访问（手机/平板用）。
+// 局域网 IP 会随 DHCP 变化，写死白名单每次都要改 .env，
+// 因此这里额外放行「私网地址 + 开发端口」的组合。
+// 注意：仅在非生产环境生效，生产仍严格按 CORS_ORIGIN 白名单校验。
+const DEV_PORTS = ['5173', '5174', '4173']
+const PRIVATE_HOST_RE =
+  /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$/
+
+function isAllowedOrigin(origin: string, whitelist: string[], isProd: boolean): boolean {
+  if (whitelist.includes(origin)) return true
+  if (isProd) return false
+  if (!PRIVATE_HOST_RE.test(origin)) return false
+  try {
+    const port = new URL(origin).port
+    return DEV_PORTS.includes(port)
+  } catch {
+    return false
+  }
+}
+
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule)
   const config = app.get(ConfigService)
   const isProd = config.get('NODE_ENV') === 'production'
 
+  // origin 用函数形式：显式白名单 + 开发期局域网放行
+  const corsWhitelist = resolveCorsOrigins(config.get<string>('CORS_ORIGIN'))
   app.enableCors({
-    origin: resolveCorsOrigins(config.get<string>('CORS_ORIGIN')),
+    origin: (origin, callback) => {
+      // 无 Origin 的请求（同源导航、curl、移动端 WebView 预检）直接放行
+      if (!origin) return callback(null, true)
+      callback(null, isAllowedOrigin(origin, corsWhitelist, isProd))
+    },
     credentials: true,
   })
 

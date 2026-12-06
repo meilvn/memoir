@@ -1,6 +1,34 @@
 import axios from 'axios'
 
-export const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3000'
+/**
+ * API 基址解析（移动端兼容关键）
+ *
+ * 问题：写死 'http://localhost:3000' 时，手机访问 `http://192.168.1.22:5173`
+ * 页面里的 `localhost` 指向手机自己，所有请求都会失败（登录必挂）。
+ *
+ * 策略（按优先级）：
+ * 1. 显式配置 VITE_API_BASE —— 生产/独立域名部署时使用
+ * 2. 开发环境：跟随当前页面 hostname，端口换到 3000
+ *    → 电脑访问 localhost:5173 得到 localhost:3000
+ *    → 手机访问 192.168.1.22:5173 得到 192.168.1.22:3000
+ * 3. 兜底：同源（空字符串），适用于前后端同域反代部署
+ */
+const API_PORT = import.meta.env.VITE_API_PORT || '3000'
+
+function resolveApiBase() {
+  const explicit = import.meta.env.VITE_API_BASE
+  if (explicit) return explicit
+
+  if (typeof window === 'undefined') return ''
+
+  const { protocol, hostname } = window.location
+  // 前后端同域部署（Nginx 反代 /api）时，留空即可走相对路径
+  if (import.meta.env.VITE_API_SAME_ORIGIN === 'true') return ''
+
+  return `${protocol}//${hostname}:${API_PORT}`
+}
+
+export const API_BASE = resolveApiBase()
 
 function currentToken() {
   return localStorage.getItem('token') || ''

@@ -377,7 +377,13 @@ async function handleLogin() {
   justify-content: center;
   padding: 32px;
   background: #e8cdb5;
-  overflow: hidden;
+  /* 移动端关键：原来 overflow: hidden 会在小屏/键盘弹出时把登录按钮挤出可视区且无法滚动，
+   * 导致「点不到登录按钮」。改为允许纵向滚动，并用 dvh 适配地址栏收放。
+   */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   z-index: 100;
 }
 
@@ -451,7 +457,8 @@ async function handleLogin() {
   position: relative;
   z-index: 2;
   width: min(1040px, 100%);
-  height: min(620px, 86vh);
+  /* dvh：跟随移动端地址栏收放，避免 100vh 把内容顶到屏幕外 */
+  height: min(620px, 86dvh);
   display: grid;
   grid-template-columns: 1fr 1fr;
   border-radius: 24px;
@@ -779,8 +786,63 @@ async function handleLogin() {
   a { color: var(--text-primary); font-weight: 600; }
 }
 
+/* 输入框字号必须 ≥16px：
+ * iOS Safari 在 input font-size < 16px 时，聚焦会自动放大整页且不会缩回，
+ * 表现就是「点了输入框页面突然变形、按钮跑出屏幕」。
+ */
+.form-group input,
+input[type='text'],
+input[type='password'],
+input[type='email'] {
+  font-size: 16px;
+}
+
 @media (max-width: 900px) {
-  .login-card-wrap { grid-template-columns: 1fr; height: auto; }
+  .login-card-wrap { grid-template-columns: 1fr; height: auto; min-height: 0; }
   .left-panel { display: none; }
+
+  /* 小屏收窄留白，给表单更多横向空间 */
+  .login-page {
+    padding: 16px;
+    align-items: flex-start;
+  }
+
+  .login-card-wrap {
+    margin: 24px auto;
+    border-radius: 18px;
+  }
+
+  .form-container {
+    padding: 28px 22px 32px;
+  }
+
+  /* 登录按钮加高，保证拇指可点区域 ≥44px */
+  .btn-login {
+    height: 52px;
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 420px) {
+  .login-page { padding: 10px; }
+
+  .form-header {
+    margin-bottom: 24px;
+
+    h1 { font-size: 24px; }
+  }
+
+  .form-group { margin-bottom: 18px; }
+}
+
+/* 触屏设备没有 hover：禁用只在 hover 时出现的按钮动效，避免「点了没反应」的错觉 */
+@media (hover: none) {
+  .btn-login:active:not(:disabled) {
+    background: $primary-dark;
+  }
+
+  .btn-hover-content {
+    display: none;
+  }
 }
 </style>

@@ -99,6 +99,20 @@ input, textarea, select {
   font-family: inherit;
   outline: none;
   transition: $transition-fast;
+  /* iOS Safari 特性：输入框 font-size < 16px 时，聚焦会自动放大整页且不缩回，
+   * 表现为「点输入框后页面突然放大、按钮跑到屏幕外」。
+   * 这里统一兜底到 16px，各组件若需更小字号请自行覆盖，但不要低于 16px。
+   */
+  font-size: max(16px, 1em);
+}
+
+/* 触屏设备没有 hover：让按钮在按下时给出明确反馈 */
+@media (hover: none) {
+  button:active:not(:disabled),
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+    opacity: 0.88;
+  }
 }
 
 img {

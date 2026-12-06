@@ -21,6 +21,12 @@ export default defineConfig({
     },
   },
   server: {
+    // host: true 让 Vite 监听 0.0.0.0，手机/平板才能通过局域网 IP 访问。
+    // 否则默认只监听 localhost，同一 WiFi 下的移动设备连不上。
+    host: true,
+    port: 5173,
+    // 局域网地址预先放行，避免 Vite 的 allowedHosts 校验拦截
+    allowedHosts: true,
     proxy: {
       '/api': {
         target: 'http://localhost:3000',
