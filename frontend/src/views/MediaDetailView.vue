@@ -584,4 +584,60 @@ async function executeDelete() {
     transform: scale(1.03);
   }
 }
+
+/* ===== 移动端适配 ===== */
+@media (max-width: 640px) {
+  .media-detail-page {
+    padding: $space-4 $space-3 $space-6;
+  }
+
+  .media-preview {
+    margin-bottom: $space-4;
+    border-radius: $radius-md;
+
+    img,
+    video {
+      max-height: 45vh;
+    }
+  }
+
+  .media-info {
+    padding: $space-4;
+  }
+
+  /* 日期标题与操作按钮上下排布 */
+  .info-header {
+    flex-direction: column;
+    gap: $space-3;
+
+    h1 {
+      font-size: $text-xl;
+    }
+  }
+
+  .info-side {
+    flex-wrap: wrap;
+    gap: $space-2;
+  }
+
+  .exif-section {
+    padding: $space-3 $space-4;
+  }
+
+  .note-meta {
+    flex-direction: column;
+    align-items: stretch;
+    gap: $space-3;
+  }
+
+  .mood-selector {
+    flex-wrap: wrap;
+  }
+
+  .note-editor .btn,
+  .note-meta .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
 </style>

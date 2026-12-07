@@ -13,7 +13,20 @@
       </main>
     </div>
     <AppFooter v-if="showNavbar" />
-    <PetMascot />
+    <PetMascot
+      v-if="showNavbar"
+      ref="mascotRef"
+      :panel-open="chatOpen"
+      :external-state="petState"
+      @activate="toggleChat"
+    />
+    <XiaoTaoChat
+      v-if="showNavbar"
+      :open="chatOpen"
+      :anchor="chatAnchor"
+      @close="chatOpen = false"
+      @state="petState = $event"
+    />
     <button class="scroll-top" :class="{ visible: showScrollTop }" title="回到顶部" @click="scrollToTop">
       <AppIcon name="chevronUp" :size="20" />
     </button>
@@ -21,7 +34,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useRoute } from 'vue-router'
 import AppNavbar from '@/components/AppNavbar.vue'
@@ -29,6 +42,7 @@ import AppFooter from '@/components/AppFooter.vue'
 import AppBreadcrumb from '@/components/AppBreadcrumb.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import PetMascot from '@/components/PetMascot.vue'
+import XiaoTaoChat from '@/components/XiaoTaoChat.vue'
 
 const authStore = useAuthStore()
 const route = useRoute()
@@ -36,6 +50,28 @@ const route = useRoute()
 const showNavbar = computed(() => authStore.isLoggedIn)
 const showScrollTop = ref(false)
 const loading = ref(false)
+
+// 小陶助手面板：由 PetMascot 点击唤起，面板自身也可请求收起
+const chatOpen = ref(false)
+// 面板回写的小陶表情（thinking / speaking / idle…），用于本体与对话状态同步
+const petState = ref('idle')
+// 面板定位锚点（小陶当前坐标），拖拽后重新取一次
+const chatAnchor = ref({ x: 0, y: 0 })
+const mascotRef = ref(null)
+
+function toggleChat(payload) {
+  if (chatOpen.value) {
+    chatOpen.value = false
+    return
+  }
+  chatAnchor.value = payload || mascotRef.value?.getAnchor?.() || { x: 0, y: 0 }
+  chatOpen.value = true
+}
+
+// 路由切换时收起面板：否则跳转后旧对话会浮在新页面上，语境外露
+watch(() => route.fullPath, () => {
+  chatOpen.value = false
+})
 
 let loadingTimer = null
 

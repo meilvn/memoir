@@ -493,4 +493,34 @@ function handleLogout() {
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
+
+/* ===== 移动端适配 ===== */
+@media (max-width: 640px) {
+  .page-title {
+    font-size: $text-2xl;
+    margin-bottom: $space-4;
+  }
+
+  .setting-item,
+  .profile-row {
+    padding: $space-3 $space-4;
+  }
+
+  /* 主题切换在窄屏下占满整行 */
+  .setting-item:has(.theme-switch) {
+    flex-wrap: wrap;
+  }
+
+  .theme-switch {
+    width: 100%;
+
+    .theme-option {
+      flex: 1;
+    }
+  }
+
+  .profile-hint {
+    display: none;
+  }
+}
 </style>

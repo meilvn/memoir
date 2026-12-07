@@ -471,4 +471,40 @@ function toEndOfDay(d) {
     }
   }
 }
+
+/* ===== 移动端适配：收窄表格并隐藏次要列（方法 / 路径 / IP） ===== */
+@media (max-width: 768px) {
+  .logs-page {
+    padding: $space-4 $space-3 $space-6;
+  }
+
+  .logs-table {
+    min-width: 480px;
+  }
+
+  .logs-table th:nth-child(5),
+  .logs-table td:nth-child(5),
+  .logs-table th:nth-child(6),
+  .logs-table td:nth-child(6),
+  .logs-table th:nth-child(8),
+  .logs-table td:nth-child(8) {
+    display: none;
+  }
+
+  .filter-row input,
+  .filter-row select {
+    flex: 1 1 45%;
+    min-width: 0;
+  }
+
+  .pagination {
+    flex-direction: column;
+    align-items: stretch;
+    gap: $space-2;
+
+    .page-actions {
+      justify-content: space-between;
+    }
+  }
+}
 </style>

@@ -50,10 +50,18 @@
             </tr>
             <template v-else>
               <tr v-for="user in users" :key="user.id">
-                <td>{{ user.username }}</td>
-                <td>{{ user.email }}</td>
+                <td>
+                  <div class="user-cell">
+                    <span class="user-avatar" :class="{ admin: user.role === 'ADMIN' }">
+                      {{ (user.username || 'U').charAt(0).toUpperCase() }}
+                    </span>
+                    <span class="user-name">{{ user.username }}</span>
+                  </div>
+                </td>
+                <td class="user-email">{{ user.email }}</td>
                 <td>
                   <select
+                    class="role-select"
                     :value="user.role"
                     @change="handleRoleChange(user, $event.target.value)"
                   >
@@ -61,9 +69,12 @@
                     <option value="ADMIN">管理员</option>
                   </select>
                 </td>
-                <td>{{ formatDate(user.createdAt) }}</td>
-                <td>
-                  <button class="btn btn-ghost danger" @click="handleDelete(user)">删除</button>
+                <td class="user-date">{{ formatDate(user.createdAt) }}</td>
+                <td class="user-actions">
+                  <button class="action-btn" title="删除该用户" @click="handleDelete(user)">
+                    <AppIcon name="trash" :size="15" />
+                    <span>删除</span>
+                  </button>
                 </td>
               </tr>
             </template>
@@ -252,36 +263,38 @@ function formatDate(dateStr) {
 
 .users-table {
   width: 100%;
-  min-width: 640px;
+  min-width: 620px;
   border-collapse: collapse;
 
   th,
   td {
-    padding: 12px;
+    padding: 14px 12px;
     text-align: left;
-    border-bottom: 1px solid var(--border);
     font-size: $text-sm;
+    vertical-align: middle;
   }
 
   th {
-    color: var(--text-secondary);
-    font-weight: 600;
+    color: var(--text-muted);
+    font-weight: 500;
     font-size: $text-xs;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.1em;
     text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
   }
 
-  tbody tr:last-child td {
-    border-bottom: none;
-  }
+  tbody tr {
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+    transition: background 0.15s $ease-out;
 
-  td select {
-    padding: 5px 8px;
-    border: 1px solid var(--border-strong);
-    border-radius: $radius-sm;
-    background: var(--bg-card);
-    color: var(--text-primary);
-    font-size: $text-sm;
+    &:hover {
+      background: color-mix(in srgb, var(--bg-light) 45%, transparent);
+    }
+
+    &:last-child {
+      border-bottom: none;
+    }
   }
 
   .empty-row {
@@ -291,7 +304,202 @@ function formatDate(dateStr) {
   }
 }
 
-.danger {
-  color: var(--error) !important;
+/* ===== 用户名：首字母头像 + 名字 ===== */
+.user-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.user-avatar {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: $radius-full;
+  display: grid;
+  place-items: center;
+  font-family: $font-serif;
+  font-size: $text-sm;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-light);
+
+  &.admin {
+    color: var(--primary-text);
+    background: $primary-soft;
+  }
+}
+
+.user-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-email,
+.user-date {
+  color: var(--text-muted);
+  font-size: $text-xs;
+  letter-spacing: 0.02em;
+}
+
+.role-select {
+  appearance: none;
+  padding: 5px 26px 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: $radius-full;
+  background-color: var(--bg-card);
+  // 自定义下拉箭头，避免原生箭头在不同平台风格不一
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%236B665F' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  color: var(--text-secondary);
+  font-size: $text-xs;
+  font-weight: 500;
+  cursor: pointer;
+  transition: $transition-fast;
+
+  &:hover,
+  &:focus-visible {
+    border-color: var(--primary-light);
+    color: var(--text-primary);
+    outline: none;
+  }
+}
+
+/* ===== 操作列：文字 + 图标，默认低调，悬停变红 ===== */
+.user-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: $radius-full;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: $text-xs;
+  font-family: inherit;
+  cursor: pointer;
+  transition: $transition-fast;
+
+  &:hover {
+    color: var(--error);
+    background: rgba(var(--error-rgb), 0.08);
+  }
+}
+
+/* ===== 移动端适配：表格卡片化，彻底去掉横向滚动 ===== */
+@media (max-width: 640px) {
+  .admin-page {
+    padding: $space-4 $space-3 $space-6;
+  }
+
+  .table-scroll {
+    overflow-x: visible;
+  }
+
+  .users-table {
+    min-width: 0;
+    display: block;
+
+    thead {
+      display: none;
+    }
+
+    tbody {
+      display: block;
+    }
+
+    /* 每个用户一张白卡片，仅靠细边框和留白分层 */
+    tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        'name  del'
+        'email email'
+        'role  date';
+      align-items: center;
+      gap: 6px $space-3;
+      padding: $space-3;
+      margin-bottom: $space-2;
+      border: 1px solid var(--border);
+      border-radius: $radius-md;
+      background: var(--bg-card);
+
+      &:hover {
+        background: var(--bg-card);
+      }
+
+      &:last-child {
+        margin-bottom: 0;
+      }
+    }
+
+    td {
+      display: block;
+      padding: 0;
+      border-bottom: none;
+
+      &:nth-child(1) {
+        grid-area: name;
+        min-width: 0;
+      }
+
+      /* 邮箱独占一行，与头像文字对齐缩进 */
+      &:nth-child(2) {
+        grid-area: email;
+        min-width: 0;
+        margin-bottom: $space-1;
+        padding-left: 42px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      &:nth-child(3) {
+        grid-area: role;
+        min-width: 0;
+      }
+
+      &:nth-child(4) {
+        grid-area: date;
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      &:nth-child(5) {
+        grid-area: del;
+        align-self: start;
+      }
+    }
+
+    .empty-row {
+      grid-column: 1 / -1;
+      padding: $space-5 0;
+    }
+  }
+
+  .user-email {
+    font-size: $text-xs;
+  }
+
+  /* 触屏没有 hover，删除按钮常驻可见 */
+  .action-btn {
+    color: var(--text-secondary);
+  }
+
+  .form-row input,
+  .form-row select {
+    min-width: 0;
+    flex: 1 1 45%;
+  }
 }
 </style>

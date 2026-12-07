@@ -28,14 +28,14 @@ import AppIcon from '@/components/AppIcon.vue'
 
 const expanded = defineModel('expanded', { type: Boolean, default: false })
 
-defineProps({
+const props = defineProps({
   tags: { type: Array, default: () => [] },
   activeTag: { type: String, default: '' },
 })
 
 const emit = defineEmits(['toggle-tag'])
 
-const visibleTags = computed(() => (expanded.value ? tags.value : tags.value.slice(0, 12)))
+const visibleTags = computed(() => (expanded.value ? props.tags : props.tags.slice(0, 12)))
 </script>
 
 <style scoped lang="scss">

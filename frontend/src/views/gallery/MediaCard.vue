@@ -149,6 +149,24 @@ function formatDuration(seconds) {
   }
 }
 
+/* ===== 触屏适配：没有 hover，操作按钮必须常驻 ===== */
+@media (hover: none) {
+  .card-delete {
+    opacity: 1;
+    width: 32px;
+    height: 32px;
+  }
+
+  .card-fav {
+    opacity: 1;
+    right: 42px;
+  }
+
+  .card-overlay {
+    opacity: 1;
+  }
+}
+
 /* ===== 批量选择模式 ===== */
 .card-check {
   position: absolute;

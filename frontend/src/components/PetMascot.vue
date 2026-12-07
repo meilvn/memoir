@@ -1,12 +1,22 @@
 <template>
-  <div v-if="visible" ref="el" class="pet"
-       :class="[`c-${color}`, state, { dragging, wiggle }]"
+  <!--
+    小陶本体。除了原有的卖萌交互，现在还是「助手入口」：
+    - 单击 → emit('activate')，由 App 打开对话面板
+    - 长按/拖拽 → 仅移动位置，不触发入口（避免想挪个位置就弹窗）
+    - aria-hidden 改为可聚焦按钮：它是全站唯一的 AI 入口，必须能被键盘/读屏发现
+  -->
+  <button v-if="visible" ref="el" type="button" class="pet"
+       :class="[`c-${color}`, state, { dragging, wiggle, 'is-open': panelOpen }]"
        :style="{ left: pos.x + 'px', top: pos.y + 'px', right: 'auto', bottom: 'auto' }"
-       aria-hidden="true"
+       :aria-label="panelOpen ? '收起小陶助手' : '呼叫小陶助手'"
+       :aria-expanded="panelOpen ? 'true' : 'false'"
+       :title="panelOpen ? '收起小陶' : '点我叫小陶帮忙找回忆'"
        @mousedown="onPetDown"
+       @keydown.enter.prevent="onTrigger"
+       @keydown.space.prevent="onTrigger"
        @mouseenter="onEnterPet"
        @mouseleave="onLeavePet">
-    <svg viewBox="0 0 100 110" class="pet-svg">
+    <svg viewBox="0 0 100 110" class="pet-svg" aria-hidden="true">
       <ellipse class="ground" cx="50" cy="106" rx="30" ry="3.5" />
 
       <!-- 小短手 -->
@@ -71,17 +81,23 @@
     <i v-if="state === 'sleep'" class="zzz">z z z</i>
     <i v-if="hearts" class="heart-pop">♥</i>
     <i v-if="state === 'dizzy'" class="stars">✦ ✦ ✦</i>
-  </div>
+  </button>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps({
-  color: { type: String, default: 'cream' }
+  color: { type: String, default: 'cream' },
+  // 由 App 传入的面板状态（打开时小陶保持"说话脸"，并抬高 z-index 压在面板之上）
+  panelOpen: { type: Boolean, default: false },
+  // 由对话面板回写的表情：idle | happy | shy | sleep | dizzy | thinking | speaking
+  externalState: { type: String, default: '' },
 })
+
+const emit = defineEmits(['activate', 'move'])
 
 const route = useRoute()
 const authStore = useAuthStore()
@@ -91,6 +107,11 @@ const hearts = ref(false)
 const dragging = ref(false)
 const wiggle = ref(false)
 const pos = ref({ x: 0, y: 0 })
+const hasOpened = ref(false)
+
+// 面板传来的状态直接映射到已有表情，SVG 与 keyframes 完全复用：
+// thinking → 持续摇头（见 .pet.thinking）；speaking → happy 张嘴说话
+const STATE_MAP = { thinking: 'thinking', speaking: 'happy', idle: 'idle', happy: 'happy', shy: 'shy', dizzy: 'dizzy', sleep: 'sleep' }
 
 const visible = computed(() => authStore.isLoggedIn && route.name !== 'login' && route.name !== 'register')
 
@@ -102,6 +123,8 @@ let offX = 0, offY = 0
 
 function setIdleTimer() {
   clearTimeout(idleTimer)
+  // 面板打开时不睡着，否则用户抬头发现小陶在打盹很出戏
+  if (props.panelOpen) return
   idleTimer = setTimeout(() => { state.value = 'sleep' }, 12000)
 }
 
@@ -110,6 +133,31 @@ function wake() {
   if (state.value === 'sleep') state.value = 'idle'
   setIdleTimer()
 }
+
+// 外部状态覆盖内部状态；外部传空则回落到内部 idling 逻辑
+watch(
+  () => props.externalState,
+  (s) => {
+    if (!s) return
+    const mapped = STATE_MAP[s]
+    if (mapped) state.value = mapped
+    if (s !== 'sleep') setIdleTimer()
+  },
+)
+
+watch(
+  () => props.panelOpen,
+  (open) => {
+    if (open) {
+      hasOpened.value = true
+      clearTimeout(idleTimer)
+      if (state.value === 'sleep') state.value = 'idle'
+    } else {
+      state.value = 'idle'
+      setIdleTimer()
+    }
+  },
+)
 
 function onMove(e) {
   if (dragging.value) return
@@ -147,7 +195,7 @@ function onLeavePet() {
 }
 
 function onPetDown(e) {
-  e.preventDefault()
+  if (e.button !== undefined && e.button !== 0) return
   wake()
   const pet = el.value
   const r = pet.getBoundingClientRect()
@@ -157,6 +205,8 @@ function onPetDown(e) {
   dragMoved = false
   const startX = e.clientX
   const startY = e.clientY
+  // 拖拽前的位置：若判定为误触（移动 < 4px）则还原，保证单击不产生位移
+  const prevPos = { ...pos.value }
 
   const onMouseMove = (ev) => {
     if (Math.abs(ev.clientX - startX) > 4 || Math.abs(ev.clientY - startY) > 4) dragMoved = true
@@ -169,27 +219,48 @@ function onPetDown(e) {
     dragging.value = false
     window.removeEventListener('mousemove', onMouseMove)
     window.removeEventListener('mouseup', onMouseUp)
-    if (!dragMoved) onPetClick()
+    if (!dragMoved) {
+      // 位移不足视为点击：还原坐标，交回入口逻辑
+      pos.value = prevPos
+      onPetClick()
+    } else {
+      emit('move', { ...pos.value })
+    }
   }
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('mouseup', onMouseUp)
 }
 
+/** 单击（非拖拽）：第一次点击打开面板，之后每次点击切换开合 */
 function onPetClick() {
   if (state.value === 'dizzy') return
   const now = Date.now()
   clickTimes = clickTimes.filter((t) => now - t < 1500)
   clickTimes.push(now)
+  // 连点 4 次仍是原有的"晕眩"彩蛋，保留角色性格
   if (clickTimes.length >= 4) {
     state.value = 'dizzy'
     clickTimes = []
     setTimeout(() => { if (state.value === 'dizzy') state.value = 'idle' }, 1800)
     return
   }
-  if (clickTimes.length >= 2) return
   state.value = 'happy'
   setTimeout(() => { if (state.value === 'happy') state.value = 'idle' }, 600)
+  onTrigger()
 }
+
+/** 入口动作：键盘 Enter/Space 与鼠标单击共用 */
+function onTrigger() {
+  wake()
+  emit('activate', { x: pos.value.x, y: pos.value.y })
+}
+
+// 供 App 读取当前坐标（面板定位锚点）
+function getAnchor() {
+  return { ...pos.value }
+}
+
+defineExpose({ getAnchor })
 
 // 随机小动作：歪头
 function scheduleWiggle() {
@@ -226,8 +297,23 @@ onBeforeUnmount(() => {
   touch-action: none;
   animation: breathe 3s ease-in-out infinite;
   transform-origin: center bottom;
+  /* 改成 <button> 后需抹掉 UA 默认样式，否则会带边框和灰底 */
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
 }
 .pet:active { cursor: grabbing; }
+/* 面板打开时压到面板之上，保证入口始终可见、可再次点击收起 */
+.pet.is-open { z-index: 950; }
+/* 只给键盘操作留可见焦点，鼠标点击不显示描边（否则会像一圈脏边框） */
+.pet:focus { outline: none; }
+.pet:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+  border-radius: 50%;
+}
 .pet-svg { width: 100%; height: 100%; display: block; overflow: visible; }
 
 /* —— 部件配色（项目色板，扁平无渐变）—— */
@@ -299,8 +385,16 @@ onBeforeUnmount(() => {
 .pet.dragging { animation: drag-kick 0.3s ease-in-out infinite; }
 .pet.dragging .foot { animation: feet-kick 0.3s ease-in-out infinite alternate; }
 
-/* 随机歪头 */
+/* 随机歪头（单次） */
 .pet.wiggle { animation: wiggle 0.7s ease; }
+/* 对话面板"思考中"：小陶持续摇头晃脑直到出结果。
+   必须写在 .wiggle 之后才能覆盖那条单次动画。 */
+.pet.thinking { animation: think-sway 1.1s ease-in-out infinite; }
+.pet.thinking .eye-normal .pupil { opacity: 0.75; }
+@keyframes think-sway {
+  0%, 100% { transform: rotate(-5deg) translateY(0); }
+  50% { transform: rotate(5deg) translateY(-3px); }
+}
 
 /* —— 气泡 —— */
 .zzz {
