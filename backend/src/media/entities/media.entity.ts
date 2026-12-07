@@ -61,6 +61,11 @@ export class Media {
   @Column({ name: 'uploaded_by', type: 'uuid', nullable: true })
   uploadedBy: string
 
+  /** 上传时所属家庭组，冗余存储以避免可见性查询每次都 JOIN users */
+  @Index('IDX_media_family_id', ['familyId'])
+  @Column({ name: 'family_id', type: 'varchar', nullable: true })
+  familyId: string
+
   @ManyToOne(() => User, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'uploaded_by' })
   uploader: User

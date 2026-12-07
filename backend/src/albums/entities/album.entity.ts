@@ -22,6 +22,10 @@ export class Album {
   @Column({ name: 'created_by', type: 'uuid', nullable: true })
   createdBy: string
 
+  /** 所属家庭组，决定相册的可见范围 */
+  @Column({ name: 'family_id', type: 'varchar', nullable: true })
+  familyId: string
+
   @ManyToOne(() => User, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'created_by' })
   creator: User

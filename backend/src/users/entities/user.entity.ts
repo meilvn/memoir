@@ -1,4 +1,4 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn } from 'typeorm'
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm'
 
 @Entity('users')
 export class User {
@@ -28,6 +28,15 @@ export class User {
 
   @Column({ name: 'reset_token_expires', type: 'datetime', nullable: true })
   resetTokenExpires: Date
+
+  /** 当前所属家庭组。null 表示尚未加入任何组，只能看自己上传的内容 */
+  @Index()
+  @Column({ name: 'current_family_id', type: 'varchar', nullable: true })
+  currentFamilyId: string
+
+  /** 成员/角色变更时自增，用于让旧 JWT 失效 */
+  @Column({ name: 'token_version', type: 'integer', default: 0 })
+  tokenVersion: number
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date

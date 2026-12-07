@@ -8,6 +8,7 @@ export default defineConfig({
       '@': resolve(__dirname, 'src'),
       '@media': resolve(__dirname, 'src/media'),
       '@albums': resolve(__dirname, 'src/albums'),
+      '@families': resolve(__dirname, 'src/families'),
       '@notes': resolve(__dirname, 'src/notes'),
       '@users': resolve(__dirname, 'src/users'),
       '@auth': resolve(__dirname, 'src/auth'),

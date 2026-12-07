@@ -25,6 +25,7 @@
       "@notes/*": ["src/notes/*"],
       "@admin/*": ["src/admin/*"],
       "@albums/*": ["src/albums/*"],
+      "@families/*": ["src/families/*"],
       "@logs/*": ["src/logs/*"]
     }
   },
