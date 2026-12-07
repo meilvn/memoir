@@ -1,6 +1,11 @@
 node_modules
 dist
 *.db
+# SQLite WAL 模式的运行时文件：写入缓冲 + 共享内存索引。
+# 它们随进程运行变化，且必须与 .db 保持一致，提交后会导致别人拉下来起不来。
+*.db-shm
+*.db-wal
+*.db-journal
 .env.local
 uploads/*
 !uploads/.gitkeep

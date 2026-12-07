@@ -36,6 +36,15 @@
             <strong>小陶</strong>
             <span>帮你找回忆</span>
           </div>
+          <button
+            v-if="messages.length"
+            class="xt-clear"
+            title="清空对话记录"
+            aria-label="清空对话记录"
+            @click="resetChat"
+          >
+            <AppIcon name="trash" :size="15" />
+          </button>
           <button class="xt-close" title="收起小陶" aria-label="收起小陶" @click="emit('close')">
             <AppIcon name="close" :size="16" />
           </button>
@@ -190,6 +199,8 @@ import AppIcon from '@/components/AppIcon.vue'
 import { mediaApi, notesApi, API_BASE, peekSignedUrl } from '@/api'
 import { prefetchSignedUrls, signOne } from '@/composables/useSignedUrl'
 import { parseQuery, describeParams, QUICK_PROMPTS } from '@/composables/xiaotaoParser'
+import { loadMessages, saveMessages, clearMessages } from '@/composables/useChatStore'
+import { useAuthStore } from '@/stores/auth'
 
 // 结果卡片里的缩略图：签名地址同步取缓存，未命中则空串（占位底色）+ 后台补签。
 // signedTick 作为响应式依赖，签名返回后自增，触发图片重新渲染。
@@ -212,17 +223,24 @@ const props = defineProps({
 const emit = defineEmits(['close', 'state'])
 
 const router = useRouter()
+const authStore = useAuthStore()
 const panelEl = ref(null)
 const listEl = ref(null)
 const inputEl = ref(null)
 const draft = ref('')
 const thinking = ref(false)
-const messages = ref([])
 const isNarrow = ref(false)
 // 内联定位（left / bottom / --xt-bottom），由 placePanel 计算后注入 :style
 const panelPos = ref({ left: 'auto', right: 'auto', bottom: '', '--xt-bottom': '140px' })
 
-let seq = 0
+// 当前用户 id：本地缓存按用户隔离，换账号必须清空
+const currentUserId = computed(() => authStore.user?.id || '')
+
+// 消息从 localStorage 读回（同一用户跨刷新保留，换账号看不到上一个用户的记录）
+const messages = ref(loadMessages(currentUserId.value))
+
+// 历史读回后 seq 要从已有最大 id 续起，否则新消息会和旧消息 id 重复导致渲染异常
+let seq = messages.value.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0)
 // 用户动手输入后就收起快捷提示，避免面板显得拥挤
 const hasUserMsg = computed(() => messages.value.some((m) => m.role === 'user'))
 const showQuick = computed(() => !thinking.value && !hasUserMsg.value)
@@ -492,6 +510,21 @@ async function submit(text) {
   }
 }
 
+/** 清空当前用户的对话记录，并重新说一次开场白 */
+function resetChat() {
+  messages.value = []
+  clearMessages(currentUserId.value)
+  seq = 0
+  draft.value = ''
+  thinking.value = false
+  pushBot({
+    text: '我是小陶，住在这座档案馆里。想找哪段回忆？照片、视频、收藏，或者某一年都可以问我。',
+    type: 'text',
+  })
+  setState('speaking')
+  setTimeout(() => setState('idle'), 900)
+}
+
 function onKeydown(e) {
   if (e.key === 'Escape' && props.open) emit('close')
 }
@@ -516,6 +549,7 @@ watch(
   () => props.open,
   (v) => {
     if (v) {
+      // 只有完全没有历史时才说开场白；恢复出来的历史不再重复问候
       if (!messages.value.length) {
         pushBot({
           text: '我是小陶，住在这座档案馆里。想找哪段回忆？照片、视频、收藏，或者某一年都可以问我。',
@@ -526,6 +560,8 @@ watch(
       }
       placePanel()
       scheduleLayout()
+      // 恢复历史后直接定位到最新一条
+      scrollToBottom()
       nextTick(() => inputEl.value?.focus())
     } else {
       setState('idle')
@@ -533,13 +569,27 @@ watch(
   },
 )
 
-// 消息增多后面板会变高，每轮对话结束都重新校验一次，避免长高了又压到小陶
+// 消息增多后面板会变高，每轮对话结束都重新校验一次，避免长高了又压到小陶。
+// 同时落盘到 localStorage（按用户隔离）。
 watch(
   () => messages.value.length,
   () => {
     if (props.open) scheduleLayout()
+    saveMessages(currentUserId.value, messages.value)
   },
 )
+
+// 切换账号：立刻清掉上一个用户的对话并重新载入当前用户的
+watch(currentUserId, (uid, oldUid) => {
+  if (!uid) return
+  // 先把旧用户的记录从内存里清掉，避免切换瞬间串出一帧上一个人的内容
+  if (oldUid) clearMessages(oldUid)
+  messages.value = loadMessages(uid)
+  seq = messages.value.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0)
+  draft.value = ''
+  thinking.value = false
+  setState('idle')
+})
 
 // 小陶被拖走后，面板要跟着重新贴合
 watch(
@@ -650,6 +700,27 @@ onBeforeUnmount(() => {
   &:hover {
     background: var(--bg-light);
     color: var(--text-primary);
+  }
+}
+
+/* 清空对话：默认低调，hover 才显现，避免抢注意力 */
+.xt-clear {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: $radius-sm;
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0.6;
+  cursor: pointer;
+  transition: $transition-fast;
+
+  &:hover {
+    background: var(--bg-light);
+    color: var(--danger, #c25b4a);
+    opacity: 1;
   }
 }
 

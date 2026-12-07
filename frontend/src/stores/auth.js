@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { authApi, usersApi, clearSignedUrlCache } from '@/api'
+import { clearAllMessages } from '@/composables/useChatStore'
 
 export const useAuthStore = defineStore('auth', () => {
   // 兼容旧版本注册 bug 残留的 "undefined" 字符串 token
@@ -21,6 +22,12 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function login(identifier, password) {
     const data = await authApi.login({ identifier, password })
+    // 登录前清空上一位用户的残留缓存：未退出直接登录另一个账号时，
+    // 旧签名和旧对话记录都还留在本机，必须在切换身份的入口处清掉
+    if (user.value?.id && user.value.id !== data.user?.id) {
+      clearSignedUrlCache()
+      clearAllMessages()
+    }
     token.value = data.access_token
     user.value = data.user
     localStorage.setItem('token', data.access_token)
@@ -51,6 +58,8 @@ export const useAuthStore = defineStore('auth', () => {
     // 签名 URL 缓存必须一并清掉：否则同一浏览器换账号后，
     // 上一个用户的有效签名可能被继续用于加载图片
     clearSignedUrlCache()
+    // 小陶对话记录同样含私密内容（检索关键词、照片元信息），退出即清空
+    clearAllMessages()
   }
 
   function setUser(userData) {
