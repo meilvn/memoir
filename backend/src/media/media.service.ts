@@ -1,4 +1,11 @@
-import { Injectable, Inject, BadRequestException, NotFoundException, Logger } from '@nestjs/common'
+import {
+  Injectable,
+  Inject,
+  BadRequestException,
+  NotFoundException,
+  ForbiddenException,
+  Logger,
+} from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository, Brackets } from 'typeorm'
 import { createWriteStream, mkdirSync, unlinkSync, copyFileSync, renameSync } from 'fs'
@@ -8,6 +15,7 @@ import sharp from 'sharp'
 import exifr from 'exifr'
 import ffmpeg, { ffprobe } from 'fluent-ffmpeg'
 import { Media } from '@media/entities/media.entity'
+import { Album } from '@albums/entities/album.entity'
 import { Note } from '@notes/entities/note.entity'
 import { QueryMediaDto } from '@media/dto/query-media.dto'
 
@@ -165,7 +173,33 @@ export class MediaService {
     return saved
   }
 
-  async findAll(dto: QueryMediaDto) {
+  /**
+   * 相册归属校验。
+   *
+   * 原实现只按 `m.album_id = :albumId` 过滤，完全不校验调用者有没有权限看这个相册：
+   * 任何人只要能拿到一个 albumId，就能把别人私有相册里的照片全列出来。
+   * AlbumsService.findOne 才有 `createdBy === userId || isPublic` 的判断，
+   * 但 /media 这条路径绕过了它。
+   *
+   * 注意这里只用 album 表做校验，不注入 AlbumsService —— 两个 module 互相 import
+   * 会形成循环依赖，而校验逻辑本身只有一句话，直接查表更简单也更可控。
+   */
+  private async assertAlbumAccess(albumId: string, userId?: string) {
+    const album = await this.mediaRepository.manager.findOne(Album, {
+      where: { id: albumId },
+      select: { id: true, createdBy: true, isPublic: true },
+    })
+    if (!album) throw new NotFoundException('相册不存在')
+    if (!album.isPublic && album.createdBy !== userId) {
+      throw new ForbiddenException('无权访问此相册')
+    }
+    return album
+  }
+
+  async findAll(dto: QueryMediaDto, userId?: string) {
+    // albumId 存在时先做归属校验，晚于此处再拼 SQL 就来不及了
+    if (dto.albumId) await this.assertAlbumAccess(dto.albumId, userId)
+
     const qb = this.mediaRepository.createQueryBuilder('m').orderBy('m.taken_at', 'DESC')
 
     if (dto.year) qb.andWhere('m.year = :year', { year: dto.year })

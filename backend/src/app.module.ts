@@ -8,6 +8,7 @@ import { NotesModule } from '@notes/notes.module'
 import { AdminModule } from '@admin/admin.module'
 import { AlbumsModule } from '@albums/albums.module'
 import { GuardsModule } from '@common/guards/guards.module'
+import { SignedUrlModule } from '@common/signed-url/signed-url.module'
 import { LogsModule } from '@logs/operation-log.module'
 import { User } from '@users/entities/user.entity'
 import { Media } from '@media/entities/media.entity'
@@ -21,6 +22,8 @@ import { OperationLog } from '@logs/operation-log.entity'
       isGlobal: true,
       envFilePath: ['.env'],
     }),
+    // @Global 模块，StaticAuthGuard 与 main.ts 都依赖它，必须排在 GuardsModule 之前解析
+    SignedUrlModule,
     TypeOrmModule.forRoot({
       type: 'better-sqlite3' as any,
       database: process.env.DATABASE_PATH || './family_memoir.db',

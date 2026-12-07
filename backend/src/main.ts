@@ -65,6 +65,9 @@ async function bootstrap() {
   // 静态资源鉴权：express.static 默认直接吐磁盘文件、绕过 Nest 管道，
   // 因此必须在挂载静态目录之前插一层守卫，否则未登录用户只要猜到 URL 就能看全部家庭照片。
   // 注意：顺序不能反，express 按注册顺序匹配中间件。
+  //
+  // 鉴权方式已改为「短时效签名 URL」（见 SignedUrlService）：
+  // 前端不再把 JWT 拼进图片地址，避免令牌经 URL 泄露到历史记录/Referer/反代日志。
   const staticAuth = app.get(StaticAuthGuard)
   const staticPrefixes = ['/uploads/', '/thumbnails/']
 
@@ -78,6 +81,9 @@ async function bootstrap() {
       .then(() => next())
       .catch((err: any) => {
         const status = err?.getStatus?.() ?? 401
+        // 签名过期对 <img> 来说是"静默失败"（浏览器只显示破图），
+        // 加上 no-store 避免中间层缓存住 401 响应。
+        res.setHeader('Cache-Control', 'no-store')
         res.status(status).json({ statusCode: status, message: err?.message || '无权访问该资源' })
       })
   })
