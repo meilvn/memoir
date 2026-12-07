@@ -173,17 +173,7 @@ export class MediaService {
     return saved
   }
 
-  /**
-   * 相册归属校验。
-   *
-   * 原实现只按 `m.album_id = :albumId` 过滤，完全不校验调用者有没有权限看这个相册：
-   * 任何人只要能拿到一个 albumId，就能把别人私有相册里的照片全列出来。
-   * AlbumsService.findOne 才有 `createdBy === userId || isPublic` 的判断，
-   * 但 /media 这条路径绕过了它。
-   *
-   * 注意这里只用 album 表做校验，不注入 AlbumsService —— 两个 module 互相 import
-   * 会形成循环依赖，而校验逻辑本身只有一句话，直接查表更简单也更可控。
-   */
+  /** 相册归属校验：私有相册仅 createdBy 本人可读。直接查表以避免与 AlbumsModule 循环依赖。 */
   private async assertAlbumAccess(albumId: string, userId?: string) {
     const album = await this.mediaRepository.manager.findOne(Album, {
       where: { id: albumId },
@@ -197,7 +187,7 @@ export class MediaService {
   }
 
   async findAll(dto: QueryMediaDto, userId?: string) {
-    // albumId 存在时先做归属校验，晚于此处再拼 SQL 就来不及了
+    // 拼 SQL 前先做归属校验
     if (dto.albumId) await this.assertAlbumAccess(dto.albumId, userId)
 
     const qb = this.mediaRepository.createQueryBuilder('m').orderBy('m.taken_at', 'DESC')

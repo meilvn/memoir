@@ -1,10 +1,5 @@
 <template>
-  <!--
-    小陶本体。除了原有的卖萌交互，现在还是「助手入口」：
-    - 单击 → emit('activate')，由 App 打开对话面板
-    - 长按/拖拽 → 仅移动位置，不触发入口（避免想挪个位置就弹窗）
-    - aria-hidden 改为可聚焦按钮：它是全站唯一的 AI 入口，必须能被键盘/读屏发现
-  -->
+  <!-- 小陶本体兼助手入口：单击 emit('activate')，拖拽仅移动位置 -->
   <button v-if="visible" ref="el" type="button" class="pet"
        :class="[`c-${color}`, state, { dragging, wiggle, 'is-open': panelOpen }]"
        :style="{ left: pos.x + 'px', top: pos.y + 'px', right: 'auto', bottom: 'auto' }"
@@ -91,9 +86,9 @@ import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps({
   color: { type: String, default: 'cream' },
-  // 由 App 传入的面板状态（打开时小陶保持"说话脸"，并抬高 z-index 压在面板之上）
+  // 面板开关状态，打开时抬高 z-index
   panelOpen: { type: Boolean, default: false },
-  // 由对话面板回写的表情：idle | happy | shy | sleep | dizzy | thinking | speaking
+  // 面板回写的表情：idle | happy | shy | sleep | dizzy | thinking | speaking
   externalState: { type: String, default: '' },
 })
 
@@ -107,10 +102,8 @@ const hearts = ref(false)
 const dragging = ref(false)
 const wiggle = ref(false)
 const pos = ref({ x: 0, y: 0 })
-const hasOpened = ref(false)
 
-// 面板传来的状态直接映射到已有表情，SVG 与 keyframes 完全复用：
-// thinking → 持续摇头（见 .pet.thinking）；speaking → happy 张嘴说话
+// 面板状态 → 表情：thinking 持续摇头，speaking 复用 happy
 const STATE_MAP = { thinking: 'thinking', speaking: 'happy', idle: 'idle', happy: 'happy', shy: 'shy', dizzy: 'dizzy', sleep: 'sleep' }
 
 const visible = computed(() => authStore.isLoggedIn && route.name !== 'login' && route.name !== 'register')
@@ -149,7 +142,6 @@ watch(
   () => props.panelOpen,
   (open) => {
     if (open) {
-      hasOpened.value = true
       clearTimeout(idleTimer)
       if (state.value === 'sleep') state.value = 'idle'
     } else {

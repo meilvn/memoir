@@ -28,7 +28,7 @@ export class MediaController {
 
   @Get()
   findAll(@Query() dto: QueryMediaDto, @CurrentUser() user: any) {
-    // 必须传 userId：albumId 过滤需要做归属校验，否则可越权读取他人私有相册
+    // 传 userId 用于 albumId 归属校验
     return this.mediaService.findAll(dto, user?.sub)
   }
 

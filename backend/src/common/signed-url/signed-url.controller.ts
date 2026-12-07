@@ -15,10 +15,7 @@ class SignPathDto {
   path?: string
 }
 
-/**
- * 签名接口。必须登录才能调用（全局 AuthGuard 已覆盖，未标 @Public）。
- * 单次最多 200 条，避免被用来批量探测文件是否存在。
- */
+/** 签名接口，需登录。单次最多 200 条，防止批量探测文件。 */
 @Controller('files')
 export class SignedUrlController {
   constructor(private readonly signedUrl: SignedUrlService) {}
@@ -36,7 +33,7 @@ export class SignedUrlController {
     if (!Array.isArray(dto?.paths)) throw new BadRequestException('paths 必须是数组')
     const urls = dto.paths.map((p) => {
       const signed = this.signedUrl.signPath(p)
-      // 非法路径原样返回空串，前端自己降级为占位图，不因单条脏数据整体失败
+      // 非法路径返回空串，单条脏数据不影响整批
       return signed ? `${signed.path}?${signed.query}` : ''
     })
     return { urls }

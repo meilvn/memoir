@@ -22,7 +22,7 @@ import { OperationLog } from '@logs/operation-log.entity'
       isGlobal: true,
       envFilePath: ['.env'],
     }),
-    // @Global 模块，StaticAuthGuard 与 main.ts 都依赖它，必须排在 GuardsModule 之前解析
+    // 全局模块，需排在 GuardsModule 之前
     SignedUrlModule,
     TypeOrmModule.forRoot({
       type: 'better-sqlite3' as any,

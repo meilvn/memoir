@@ -30,12 +30,9 @@ function resolveApiBase() {
 
 export const API_BASE = resolveApiBase()
 
-// ---------------------------------------------------------------------------
-// 签名 URL 缓存（放在 api 层，避免 fileUrl <-> useSignedUrl 循环依赖）
-// key = 原始路径，value = { url: 带签名查询串的相对地址, exp: 过期时间戳 }
-// ---------------------------------------------------------------------------
+// 签名 URL 缓存，放在 api 层以避免循环依赖。key=路径，value={url, exp}
 const SIGN_CACHE = new Map()
-// 后端签名 ttl 是 300s，这里按 240s 记为过期，留 60s 余量
+// 后端 ttl 300s，本地按 240s 过期留余量
 const SIGN_TTL = 240_000
 
 export function peekSignedUrl(path) {
@@ -56,21 +53,7 @@ export function clearSignedUrlCache() {
   SIGN_CACHE.clear()
 }
 
-// ---------------------------------------------------------------------------
-// 静态资源（照片 / 缩略图 / 头像）地址
-//
-// 历史做法：把 JWT 拼成 `?token=<jwt>` 塞进图片 URL。
-// 问题：JWT 是全权、7 天有效、与具体文件无关的凭证，URL 一旦进入浏览器历史、
-//       Referer 头、反向代理 access.log 或聊天截图，泄露的是"整个账号权限"，
-//       而不是"这一张图"。且守卫只验令牌有效、不验资源归属。
-//
-// 现在：由后端 POST /files/sign 签发「5 分钟 + 绑定具体路径」的 HMAC 签名，
-//      前端在 composables/useSignedUrl.js 里缓存并提前刷新。
-//
-// 兼容性说明：fileUrl 保持同步返回（大量模板已按同步用法编写），
-// 命中缓存时返回带签名的绝对地址；未命中返回空串，由调用方用
-// useSignedUrl() 的响应式版本补齐（见 stores/media.js#getMediaUrl）。
-// ---------------------------------------------------------------------------
+// 静态资源地址：返回带签名的绝对地址，未命中缓存返回空串（由 useSignedUrl 补齐）
 export function fileUrl(path) {
   if (!path) return ''
   if (/^https?:\/\//i.test(path)) return path

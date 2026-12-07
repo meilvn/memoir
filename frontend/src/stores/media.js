@@ -56,15 +56,13 @@ export const useMediaStore = defineStore('media', () => {
     }
   }
 
-  // 签名完成后递增版本号，通知依赖它的视图重算图片地址。
-  // 必须声明在 getMediaUrl 之前：函数内部会读取它，若声明在后会触发 TDZ 报错。
+  // 签名完成后自增，通知视图重算图片地址。需声明在 getMediaUrl 之前。
   const signedVersion = ref(0)
   function bumpVersion() {
     signedVersion.value++
   }
 
-  // 同步取签名地址：命中缓存直接返回，未命中返回空串（模板显示占位底色），
-  // 同时触发后台签名，完成后靠 signedVersion 触发重渲染自动补上。
+  // 命中缓存返回签名地址，未命中返回空串并后台补签
   function getMediaUrl(path) {
     void signedVersion.value
     if (!path) return ''
@@ -78,7 +76,7 @@ export const useMediaStore = defineStore('media', () => {
     return ''
   }
 
-  // 批量预热：列表数据到手后调用，避免逐张发请求
+  // 批量预热签名
   async function prefetchUrls(list, pick = ['thumbnailPath', 'originalPath']) {
     const paths = []
     for (const item of list || []) {

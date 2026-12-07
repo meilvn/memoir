@@ -1,12 +1,5 @@
 <template>
-  <!--
-    小陶对话面板（阶段 1：本地规则引擎，零外网请求）
-    - 由 PetMascot 点击唤起；面板与小陶本体联动（思考/说话/开心三种表情）
-    - 所有查询都复用现有的 GET /media、/media/stats、/media/on-this-day、/notes/my
-      等已鉴权接口，不新增任何后端能力，因此不存在越权面
-    - 阶段 2 接 LLM 时，只需把 respond() 里的 parseQuery 换成远端解析，
-      消息流、结果卡片、表情联动这些都不需要改
-  -->
+  <!-- 小陶对话面板：本地规则解析，直接复用现有已鉴权的 /media、/notes 接口 -->
   <Teleport to="body">
     <transition name="xt-panel">
       <section
@@ -202,8 +195,7 @@ import { parseQuery, describeParams, QUICK_PROMPTS } from '@/composables/xiaotao
 import { loadMessages, saveMessages, clearMessages } from '@/composables/useChatStore'
 import { useAuthStore } from '@/stores/auth'
 
-// 结果卡片里的缩略图：签名地址同步取缓存，未命中则空串（占位底色）+ 后台补签。
-// signedTick 作为响应式依赖，签名返回后自增，触发图片重新渲染。
+// 缩略图签名：命中缓存直接返回，否则空串 + 后台补签
 const signedTick = ref(0)
 function thumbUrl(path) {
   void signedTick.value
@@ -233,15 +225,14 @@ const isNarrow = ref(false)
 // 内联定位（left / bottom / --xt-bottom），由 placePanel 计算后注入 :style
 const panelPos = ref({ left: 'auto', right: 'auto', bottom: '', '--xt-bottom': '140px' })
 
-// 当前用户 id：本地缓存按用户隔离，换账号必须清空
+// 本地缓存按用户隔离
 const currentUserId = computed(() => authStore.user?.id || '')
 
-// 消息从 localStorage 读回（同一用户跨刷新保留，换账号看不到上一个用户的记录）
 const messages = ref(loadMessages(currentUserId.value))
 
-// 历史读回后 seq 要从已有最大 id 续起，否则新消息会和旧消息 id 重复导致渲染异常
+// seq 从已有最大 id 续起，避免新旧消息 id 冲突
 let seq = messages.value.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0)
-// 用户动手输入后就收起快捷提示，避免面板显得拥挤
+// 用户已输入过则收起快捷提示
 const hasUserMsg = computed(() => messages.value.some((m) => m.role === 'user'))
 const showQuick = computed(() => !thinking.value && !hasUserMsg.value)
 
@@ -260,7 +251,7 @@ function scrollToBottom() {
   })
 }
 
-/** 面板与小陶之间的净留白。32px 视觉上仍偏挤（小陶有呼吸放大），改到 44px。 */
+/** 面板与小陶的净间距 */
 const PET_GAP = 44
 const EDGE_MARGIN = 16
 
@@ -268,27 +259,15 @@ const PET_W = 64
 const PET_H = 70
 const PANEL_W = 340
 
-/**
- * 计算面板位置。
- *
- * 之前两次都失败的根因：
- *  1. 只设 bottom、没有同时压低 max-height —— 面板过高时会被视口上沿裁切，
- *     视觉上底边"看起来"又回到小陶身上；
- *  2. 拿 ref 里的旧坐标去算，而不是读本体真实 DOM 矩形 —— 拖拽/呼吸缩放后
- *     估算的 petTop 与实际渲染位置有偏差。
- * 现在优先用 getBoundingClientRect 读真实位置，读不到才退回 anchor 估算。
- */
+/** 计算面板位置：贴小陶上方，水平居中并钳制在视口内 */
 function placePanel() {
   const width = window.innerWidth
   const height = window.innerHeight
   isNarrow.value = width < 640
 
-  // 真实矩形优先（PetMascot 把自己的 DOM 矩形通过 anchor 传入更好，
-  // 这里先用 anchor 值 + 默认尺寸，ensureNoOverlap 会用真实 DOM 校正）
   const ax = Number(props.anchor?.x) || 0
   const petTop = Number(props.anchor?.y) || 0
 
-  // 水平：以本体中心对齐，再钳制在视口内
   let left = ax + PET_W / 2 - PANEL_W / 2
   left = Math.min(Math.max(EDGE_MARGIN, left), width - PANEL_W - EDGE_MARGIN)
   panelPos.value.left = `${Math.round(left)}px`
@@ -371,7 +350,7 @@ async function runSearch(parsed) {
   }
 
   // 总命中数超过预览张数时，给一个带完整条件的画廊链接。
-  // 只挑 GalleryView 真正会消费的参数，避免传了它读不懂的字段（如 day）导致结果不一致。
+  // 只传 GalleryView 会消费的参数
   const q = new URLSearchParams()
   const passable = ['keyword', 'mediaType', 'favorite', 'tag', 'startDate', 'endDate']
   for (const k of passable) {
@@ -437,8 +416,7 @@ async function runRandom(parsed) {
 
 async function runTimeline() {
   setState('speaking')
-  // 后端 /media/timeline 只返回 { year, count }，没有代表照片 id。
-  // 为了点得进去，这里按年份各取 1 张作为跳转目标（年份数通常 < 30，开销可忽略）。
+  // timeline 只返回 { year, count }，按年份各取 1 张作为跳转目标
   const rows = (await mediaApi.getTimeline()) || []
   const withSample = await Promise.all(
     rows.map(async (r) => {
@@ -535,12 +513,10 @@ function onResize() {
   nextTick(ensureNoOverlap)
 }
 
-/** 同一帧内多次触发只跑最后一次，避免 消息增长 + 定位 互相抖动 */
+/** 校验两次布局，确保面板与小陶不重叠 */
 function scheduleLayout() {
   nextTick(() => {
     ensureNoOverlap()
-    // 二次校正：第一次改动可能触发 max-height 重新计算（面板变矮后位置要回退），
-    // 再量一次保证最终状态一定不相交
     nextTick(ensureNoOverlap)
   })
 }
@@ -569,8 +545,7 @@ watch(
   },
 )
 
-// 消息增多后面板会变高，每轮对话结束都重新校验一次，避免长高了又压到小陶。
-// 同时落盘到 localStorage（按用户隔离）。
+// 消息增长时重算布局并落盘
 watch(
   () => messages.value.length,
   () => {
@@ -579,10 +554,9 @@ watch(
   },
 )
 
-// 切换账号：立刻清掉上一个用户的对话并重新载入当前用户的
+// 切换账号：清空旧用户记录并载入新用户
 watch(currentUserId, (uid, oldUid) => {
   if (!uid) return
-  // 先把旧用户的记录从内存里清掉，避免切换瞬间串出一帧上一个人的内容
   if (oldUid) clearMessages(oldUid)
   messages.value = loadMessages(uid)
   seq = messages.value.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0)

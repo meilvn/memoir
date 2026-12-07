@@ -3,13 +3,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common'
 import { MediaService } from '../src/media/media.service'
 import { Album } from '../src/albums/entities/album.entity'
 
-/**
- * 越权回归测试：`/media?albumId=` 必须校验相册归属。
- *
- * 修复前：findAll 只按 `m.album_id = :albumId` 过滤，任何人拿到 albumId
- * 就能列出他人私有相册里的照片。
- * 修复后：先 assertAlbumAccess 校验 createdBy / isPublic，不通过则 403。
- */
+// findAll 的 albumId 归属校验：私有相册仅本人可读，其余 403
 describe('MediaService.findAll 相册归属校验', () => {
   function createService(album: Partial<Album> | null) {
     const manager = {
