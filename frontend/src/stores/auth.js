@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { authApi, usersApi } from '@/api'
+import { authApi, usersApi, clearSignedUrlCache } from '@/api'
 
 export const useAuthStore = defineStore('auth', () => {
   // 兼容旧版本注册 bug 残留的 "undefined" 字符串 token
@@ -48,6 +48,9 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null
     localStorage.removeItem('token')
     localStorage.removeItem('auth')
+    // 签名 URL 缓存必须一并清掉：否则同一浏览器换账号后，
+    // 上一个用户的有效签名可能被继续用于加载图片
+    clearSignedUrlCache()
   }
 
   function setUser(userData) {

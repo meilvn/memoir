@@ -403,6 +403,8 @@ async function loadMedia(reset = true) {
     }
     total.value = data.total
     hasMore.value = items.value.length < total.value
+    // 签名 URL 改为 5 分钟短票，批量预热后再渲染，避免逐张请求
+    await mediaStore.prefetchUrls(data.items, ['thumbnailPath', 'originalPath'])
   } catch {
     toast.error('加载失败')
   } finally {

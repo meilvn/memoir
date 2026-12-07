@@ -65,7 +65,7 @@
                   :title="item.filename"
                   @click="emit('close')"
                 >
-                  <img :src="fileUrl(item.thumbnailPath)" :alt="item.filename" loading="lazy" />
+                  <img :src="thumbUrl(item.thumbnailPath)" :alt="item.filename" loading="lazy" />
                   <i v-if="item.mediaType === 'VIDEO'" class="xt-badge">
                     <AppIcon name="play" :size="10" />
                   </i>
@@ -187,8 +187,21 @@
 import { ref, watch, nextTick, computed, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
-import { mediaApi, notesApi, fileUrl } from '@/api'
+import { mediaApi, notesApi, API_BASE, peekSignedUrl } from '@/api'
+import { prefetchSignedUrls, signOne } from '@/composables/useSignedUrl'
 import { parseQuery, describeParams, QUICK_PROMPTS } from '@/composables/xiaotaoParser'
+
+// 结果卡片里的缩略图：签名地址同步取缓存，未命中则空串（占位底色）+ 后台补签。
+// signedTick 作为响应式依赖，签名返回后自增，触发图片重新渲染。
+const signedTick = ref(0)
+function thumbUrl(path) {
+  void signedTick.value
+  if (!path) return ''
+  const hit = peekSignedUrl(path)
+  if (hit) return `${API_BASE}${hit}`
+  signOne(path).then((s) => { if (s) signedTick.value++ })
+  return ''
+}
 
 const props = defineProps({
   open: { type: Boolean, default: false },

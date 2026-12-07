@@ -136,7 +136,8 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
 import { useToast } from 'vue-toastification'
-import { usersApi, fileUrl } from '@/api'
+import { usersApi } from '@/api'
+import { useSignedUrl } from '@/composables/useSignedUrl'
 import AppIcon from '@/components/AppIcon.vue'
 import ChangePasswordModal from '@/components/ChangePasswordModal.vue'
 
@@ -154,7 +155,7 @@ const themeOptions = [
 const avatarText = computed(
   () => authStore.user?.nickname?.[0] || authStore.user?.username?.[0] || 'U',
 )
-const avatarUrl = computed(() => fileUrl(authStore.user?.avatarUrl))
+const avatarUrl = useSignedUrl(() => authStore.user?.avatarUrl)
 
 const fileInput = ref(null)
 const uploading = ref(false)

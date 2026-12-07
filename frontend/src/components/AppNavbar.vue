@@ -74,7 +74,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { fileUrl } from '@/api'
+import { useSignedUrl } from '@/composables/useSignedUrl'
 import { useToast } from 'vue-toastification'
 import AppIcon from './AppIcon.vue'
 
@@ -102,7 +102,8 @@ watch(mobileOpen, (open) => {
 const avatarText = computed(
   () => userStore.user?.nickname?.[0] || userStore.user?.username?.[0] || 'U',
 )
-const avatarUrl = computed(() => fileUrl(userStore.user?.avatarUrl))
+// 头像同样走签名 URL；路径变化（换头像/换账号）时自动重签
+const avatarUrl = useSignedUrl(() => userStore.user?.avatarUrl)
 
 const baseNavLinks = [
   { to: '/', icon: 'home', label: '首页' },
