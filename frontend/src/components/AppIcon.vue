@@ -81,7 +81,12 @@ const ICONS = {
   trash: { paths: ['M3 6h18', 'M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2', 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6', 'M10 11v6', 'M14 11v6'] },
 }
 
-const icon = computed(() => ICONS[props.name] || ICONS.image)
+// 兼容 eye-off / eyeOff 两种写法：连字符转驼峰后再查表
+const icon = computed(() => {
+  const raw = props.name || ''
+  const camel = raw.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
+  return ICONS[raw] || ICONS[camel] || ICONS.image
+})
 
 const paths = computed(() => icon.value.paths || [])
 const circles = computed(() => icon.value.circles || [])

@@ -99,7 +99,7 @@
                 @blur="isPwdFocused = false; update()"
               />
               <button type="button" class="toggle-password" @click="togglePwd">
-                <AppIcon :name="showPassword ? 'eye-off' : 'eye'" :size="18" />
+                <AppIcon :name="showPassword ? 'eyeOff' : 'eye'" :size="18" />
               </button>
             </div>
           </div>
