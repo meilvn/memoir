@@ -52,7 +52,7 @@ export class FamilyBootstrapService implements OnApplicationBootstrap {
     const mediaFix = await this.media
       .createQueryBuilder()
       .update()
-      .set({ familyId: family.id })
+      .set({ familyId: family.id, visibility: 'FAMILY' })
       .where('family_id IS NULL AND uploaded_by IS NOT NULL')
       .execute()
     const albumFix = await this.albums
@@ -60,6 +60,14 @@ export class FamilyBootstrapService implements OnApplicationBootstrap {
       .update()
       .set({ familyId: family.id })
       .where('family_id IS NULL AND created_by IS NOT NULL')
+      .execute()
+
+    // 已归属家庭组但仍是 PRIVATE 的，同步为 FAMILY
+    await this.media
+      .createQueryBuilder()
+      .update()
+      .set({ visibility: 'FAMILY' })
+      .where("family_id IS NOT NULL AND (visibility IS NULL OR visibility = 'PRIVATE')")
       .execute()
 
     const fixed = (mediaFix.affected || 0) + (albumFix.affected || 0)

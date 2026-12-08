@@ -23,58 +23,57 @@ export class MediaController {
   @AuditLog('media', 'upload')
   @UseInterceptors(FileInterceptor('file'))
   upload(@UploadedFile() file: Express.Multer.File, @CurrentUser() user: any) {
-    return this.mediaService.upload(file, user.sub)
+    return this.mediaService.upload(file, user)
   }
 
   @Get()
   findAll(@Query() dto: QueryMediaDto, @CurrentUser() user: any) {
-    // 传 userId 用于 albumId 归属校验
-    return this.mediaService.findAll(dto, user?.sub)
+    return this.mediaService.findAll(dto, user)
   }
 
   @Get('years')
-  getYears() {
-    return this.mediaService.getYears()
+  getYears(@CurrentUser() user: any) {
+    return this.mediaService.getYears(user)
   }
 
   @Get('on-this-day')
-  getOnThisDay() {
-    return this.mediaService.getOnThisDay()
+  getOnThisDay(@CurrentUser() user: any) {
+    return this.mediaService.getOnThisDay(user)
   }
 
   @Get('timeline')
-  getTimeline() {
-    return this.mediaService.getTimeline()
+  getTimeline(@CurrentUser() user: any) {
+    return this.mediaService.getTimeline(user)
   }
 
   // 统计洞察页数据
   @Get('stats')
-  getStats() {
-    return this.mediaService.getStats()
+  getStats(@CurrentUser() user: any) {
+    return this.mediaService.getStats(user)
   }
 
   // 随机照片（首页轮播池）。必须定义在 @Get(':id') 之前，
   // 否则 "random" 会被当成 id 命中通配路由。
   @Get('random')
-  getRandom(@Query('limit') limit?: string) {
-    return this.mediaService.randomPick(Number(limit) || 20)
+  getRandom(@Query('limit') limit: string, @CurrentUser() user: any) {
+    return this.mediaService.randomPick(Number(limit) || 20, user)
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.mediaService.findOne(id)
+  findOne(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.mediaService.findOne(id, user)
   }
 
   // 收藏/取消收藏（切换）
   @Patch(':id/favorite')
   @AuditLog('media', 'toggle_favorite')
-  toggleFavorite(@Param('id') id: string) {
-    return this.mediaService.toggleFavorite(id)
+  toggleFavorite(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.mediaService.toggleFavorite(id, user)
   }
 
   @Delete(':id')
   @AuditLog('media', 'delete')
-  remove(@Param('id') id: string) {
-    return this.mediaService.remove(id)
+  remove(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.mediaService.remove(id, user)
   }
 }

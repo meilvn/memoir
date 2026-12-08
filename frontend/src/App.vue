@@ -2,6 +2,7 @@
   <div id="app" class="app-wrapper">
     <div class="loading-bar" :class="{ visible: loading }" />
     <AppNavbar v-if="showNavbar" />
+    <FamilyStatusBar v-if="showNavbar" />
     <div class="app-body">
       <main class="main-content">
         <AppBreadcrumb v-if="showNavbar" />
@@ -41,6 +42,7 @@ import AppNavbar from '@/components/AppNavbar.vue'
 import AppFooter from '@/components/AppFooter.vue'
 import AppBreadcrumb from '@/components/AppBreadcrumb.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import FamilyStatusBar from '@/components/FamilyStatusBar.vue'
 import PetMascot from '@/components/PetMascot.vue'
 import XiaoTaoChat from '@/components/XiaoTaoChat.vue'
 
@@ -103,6 +105,10 @@ function scrollToTop() {
 
 onMounted(() => {
   window.addEventListener('scroll', onScroll, { passive: true })
+  // 同步一次用户信息，使管理员在后台调整的家庭组及时反映到前端
+  if (authStore.isLoggedIn) {
+    authStore.fetchMe().catch(() => {})
+  }
 })
 
 onBeforeUnmount(() => {

@@ -1,13 +1,16 @@
 import { Module } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthGuard } from './auth.guard';
 import { RolesGuard } from './roles.guard';
 import { StaticAuthGuard } from './static-auth.guard';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtConfigModule } from '@auth/jwt-config.module';
+import { User } from '@users/entities/user.entity';
 
 @Module({
-  imports: [PassportModule, JwtConfigModule],
+  // AuthGuard 需查库补全 role / familyId，故引入 User 仓库
+  imports: [PassportModule, JwtConfigModule, TypeOrmModule.forFeature([User])],
   providers: [
     {
       provide: APP_GUARD,

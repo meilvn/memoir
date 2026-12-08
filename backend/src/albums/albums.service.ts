@@ -5,6 +5,7 @@ import { Album } from './entities/album.entity'
 import { Media } from '@media/entities/media.entity'
 import { CreateAlbumDto } from './dto/create-album.dto'
 import { UpdateAlbumDto } from './dto/update-album.dto'
+import { ScopeUser } from '@common/family-scope'
 
 @Injectable()
 export class AlbumsService {
@@ -13,44 +14,56 @@ export class AlbumsService {
     private albumsRepo: Repository<Album>,
   ) {}
 
-  async create(dto: CreateAlbumDto, userId: string) {
+  async create(dto: CreateAlbumDto, user: ScopeUser) {
     const album = this.albumsRepo.create({
       name: dto.name,
       description: dto.description,
       isPublic: dto.isPublic ?? false,
-      createdBy: userId,
+      createdBy: user.sub,
+      familyId: user.familyId || undefined,
     })
     return this.albumsRepo.save(album)
   }
 
-  async findAll(userId: string) {
-    const qb = this.albumsRepo.createQueryBuilder('a')
-    qb.where('a.created_by = :uid OR a.is_public = true', { uid: userId })
-    qb.orderBy('a.updated_at', 'DESC')
+  async findAll(user: ScopeUser) {
+    const qb = this.albumsRepo.createQueryBuilder('a').orderBy('a.updated_at', 'DESC')
+    if (user.role !== 'ADMIN') {
+      // 公开 or 自己的 or 同组的
+      const parts = ['a.is_public = 1', 'a.created_by = :uid']
+      const params: any = { uid: user.sub }
+      if (user.familyId) {
+        parts.push('a.family_id = :fid')
+        params.fid = user.familyId
+      }
+      qb.where(`(${parts.join(' OR ')})`, params)
+    }
     return qb.getMany()
   }
 
-  async findOne(id: string, userId: string) {
+  async findOne(id: string, user: ScopeUser) {
     const album = await this.albumsRepo.findOne({ where: { id } })
     if (!album) throw new NotFoundException('相册不存在')
-    if (album.createdBy !== userId && !album.isPublic) {
-      throw new ForbiddenException('无权访问此相册')
-    }
+    if (user.role === 'ADMIN') return album
+    const accessible =
+      album.isPublic ||
+      album.createdBy === user.sub ||
+      (!!user.familyId && album.familyId === user.familyId)
+    if (!accessible) throw new ForbiddenException('无权访问此相册')
     return album
   }
 
-  async update(id: string, dto: UpdateAlbumDto, userId: string) {
-    const album = await this.findOne(id, userId)
-    if (album.createdBy !== userId) {
+  async update(id: string, dto: UpdateAlbumDto, user: ScopeUser) {
+    const album = await this.findOne(id, user)
+    if (album.createdBy !== user.sub) {
       throw new ForbiddenException('无权编辑此相册')
     }
     Object.assign(album, dto)
     return this.albumsRepo.save(album)
   }
 
-  async remove(id: string, userId: string) {
-    const album = await this.findOne(id, userId)
-    if (album.createdBy !== userId) {
+  async remove(id: string, user: ScopeUser) {
+    const album = await this.findOne(id, user)
+    if (album.createdBy !== user.sub) {
       throw new ForbiddenException('无权删除此相册')
     }
     // 「解除媒体归属」+「删除相册」必须同一个事务：
@@ -66,9 +79,9 @@ export class AlbumsService {
     })
   }
 
-  async addMedia(albumId: string, mediaId: string, userId: string) {
-    const album = await this.findOne(albumId, userId)
-    if (album.createdBy !== userId) {
+  async addMedia(albumId: string, mediaId: string, user: ScopeUser) {
+    const album = await this.findOne(albumId, user)
+    if (album.createdBy !== user.sub) {
       throw new ForbiddenException('无权编辑此相册')
     }
 
@@ -100,9 +113,9 @@ export class AlbumsService {
     return album
   }
 
-  async removeMedia(albumId: string, mediaId: string, userId: string) {
-    const album = await this.findOne(albumId, userId)
-    if (album.createdBy !== userId) {
+  async removeMedia(albumId: string, mediaId: string, user: ScopeUser) {
+    const album = await this.findOne(albumId, user)
+    if (album.createdBy !== user.sub) {
       throw new ForbiddenException('无权编辑此相册')
     }
     // WHERE 里带上 album_id = :aid：只解绑「确实属于本相册」的照片，

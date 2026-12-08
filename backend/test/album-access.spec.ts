@@ -26,8 +26,10 @@ describe('MediaService.findAll 相册归属校验', () => {
     return new MediaService(repo as any)
   }
 
-  const OWNER = 'user-owner'
-  const OTHER = 'user-other'
+  const OWNER_ID = 'user-owner'
+  const OTHER_ID = 'user-other'
+  const OWNER = { sub: OWNER_ID, role: 'MEMBER', familyId: 'f1' }
+  const OTHER = { sub: OTHER_ID, role: 'MEMBER', familyId: 'f1' }
 
   it('相册不存在时抛 NotFound', async () => {
     const svc = createService(null)
@@ -37,33 +39,33 @@ describe('MediaService.findAll 相册归属校验', () => {
   })
 
   it('他人私有相册 → 403', async () => {
-    const svc = createService({ id: 'a1', createdBy: OWNER, isPublic: false })
+    const svc = createService({ id: 'a1', createdBy: OWNER_ID, isPublic: false })
     await expect(
       svc.findAll({ albumId: 'a1', page: 1, limit: 10 } as any, OTHER),
     ).rejects.toBeInstanceOf(ForbiddenException)
   })
 
   it('自己的私有相册 → 放行', async () => {
-    const svc = createService({ id: 'a1', createdBy: OWNER, isPublic: false })
+    const svc = createService({ id: 'a1', createdBy: OWNER_ID, isPublic: false })
     const res = await svc.findAll({ albumId: 'a1', page: 1, limit: 10 } as any, OWNER)
     expect(res.total).toBe(0)
   })
 
   it('他人公开相册 → 放行', async () => {
-    const svc = createService({ id: 'a2', createdBy: OWNER, isPublic: true })
+    const svc = createService({ id: 'a2', createdBy: OWNER_ID, isPublic: true })
     const res = await svc.findAll({ albumId: 'a2', page: 1, limit: 10 } as any, OTHER)
     expect(res.total).toBe(0)
   })
 
-  it('未传 userId 访问私有相册 → 403（不能因为缺少身份就默认放行）', async () => {
-    const svc = createService({ id: 'a1', createdBy: OWNER, isPublic: false })
+  it('未传用户访问私有相册 → 403（不能因为缺少身份就默认放行）', async () => {
+    const svc = createService({ id: 'a1', createdBy: OWNER_ID, isPublic: false })
     await expect(
       svc.findAll({ albumId: 'a1', page: 1, limit: 10 } as any, undefined),
     ).rejects.toBeInstanceOf(ForbiddenException)
   })
 
   it('不带 albumId 时不做相册校验（普通画廊）', async () => {
-    const svc = createService({ id: 'a1', createdBy: OWNER, isPublic: false })
+    const svc = createService({ id: 'a1', createdBy: OWNER_ID, isPublic: false })
     const res = await svc.findAll({ page: 1, limit: 10 } as any, OTHER)
     expect(res.total).toBe(0)
   })

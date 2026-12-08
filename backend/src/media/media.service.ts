@@ -7,7 +7,7 @@ import {
   Logger,
 } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
-import { Repository, Brackets } from 'typeorm'
+import { Repository, Brackets, In } from 'typeorm'
 import { createWriteStream, mkdirSync, unlinkSync, copyFileSync, renameSync } from 'fs'
 import { extname, join } from 'path'
 import { randomUUID } from 'crypto'
@@ -18,6 +18,13 @@ import { Media } from '@media/entities/media.entity'
 import { Album } from '@albums/entities/album.entity'
 import { Note } from '@notes/entities/note.entity'
 import { QueryMediaDto } from '@media/dto/query-media.dto'
+import {
+  ScopeUser,
+  applyVisibility,
+  visibilitySql,
+  defaultVisibility,
+  canMutate,
+} from '@common/family-scope'
 
 const UPLOAD_DIR = join(process.cwd(), 'uploads')
 const THUMB_DIR = join(process.cwd(), 'thumbnails')
@@ -49,7 +56,8 @@ export class MediaService {
     ensureDir(THUMB_DIR)
   }
 
-  async upload(file: Express.Multer.File, uploadedBy: string) {
+  async upload(file: Express.Multer.File, user: ScopeUser) {
+    const uploadedBy = user.sub
     const video = isVideo(file.mimetype)
 
     const ext = extname(file.originalname)
@@ -152,6 +160,9 @@ export class MediaService {
       day: Number(day),
       exifData,
       uploadedBy,
+      // 有组则组内共享，无组则仅自己可见
+      familyId: user.familyId || undefined,
+      visibility: defaultVisibility(user.familyId),
     })
 
     let saved: Media
@@ -186,11 +197,13 @@ export class MediaService {
     return album
   }
 
-  async findAll(dto: QueryMediaDto, userId?: string) {
+  async findAll(dto: QueryMediaDto, user?: ScopeUser) {
     // 拼 SQL 前先做归属校验
-    if (dto.albumId) await this.assertAlbumAccess(dto.albumId, userId)
+    if (dto.albumId) await this.assertAlbumAccess(dto.albumId, user?.sub)
 
     const qb = this.mediaRepository.createQueryBuilder('m').orderBy('m.taken_at', 'DESC')
+
+    if (user) applyVisibility(qb, 'm', user)
 
     if (dto.year) qb.andWhere('m.year = :year', { year: dto.year })
     if (dto.month) qb.andWhere('m.month = :month', { month: dto.month })
@@ -244,22 +257,36 @@ export class MediaService {
   // 随机取 n 张照片作为首页轮播池（只取照片，视频的截图帧不适合做封面轮播）。
   // ORDER BY RANDOM() 会全表扫描 + 排序，本项目规模（万级以内）毫秒级即可完成；
   // 若将来数据量到十万级，需改为「先随机定位 id 再 IN 查询」的写法。
-  async randomPick(n: number) {
+  async randomPick(n: number, user?: ScopeUser) {
     const limit = Math.min(Math.max(Number(n) || 20, 1), 50)
-    return this.mediaRepository
+    const qb = this.mediaRepository
       .createQueryBuilder('m')
       .where('m.thumbnail_path IS NOT NULL')
       .andWhere("m.media_type = 'PHOTO'")
-      .orderBy('RANDOM()')
-      .take(limit)
-      .getMany()
+    if (user) applyVisibility(qb, 'm', user)
+    return qb.orderBy('RANDOM()').take(limit).getMany()
   }
 
   // 收藏/取消收藏：切换布尔值并返回最新状态
   // 注意：不要写成「findOne -> 取反 -> save」。那样在并发（双击、批量收藏、重试）时
   // 两个请求会读到同一个旧值，各自取反后写回，导致丢更新。
   // 这里用单条 SQL 在数据库侧原子翻转，读和写在同一条语句内完成，不存在窗口。
-  async toggleFavorite(id: string) {
+  /** 收藏操作前校验：存在 + 可修改 */
+  private async assertMutable(id: string, user?: ScopeUser) {
+    const media = await this.mediaRepository.findOne({
+      where: { id },
+      select: { id: true, uploadedBy: true },
+    })
+    if (!media) throw new NotFoundException('媒体不存在')
+    if (user && !canMutate(user, media.uploadedBy)) {
+      throw new ForbiddenException('无权修改该媒体')
+    }
+    return media
+  }
+
+  async toggleFavorite(id: string, user?: ScopeUser) {
+    await this.assertMutable(id, user)
+
     const res = await this.mediaRepository
       .createQueryBuilder()
       .update(Media)
@@ -278,7 +305,9 @@ export class MediaService {
 
   // 显式设置收藏状态（幂等）。批量场景优先用这个而不是 toggle，
   // 这样即便同一请求被重试，结果也不会反转。
-  async setFavorite(id: string, isFavorite: boolean) {
+  async setFavorite(id: string, isFavorite: boolean, user?: ScopeUser) {
+    await this.assertMutable(id, user)
+
     const res = await this.mediaRepository
       .createQueryBuilder()
       .update(Media)
@@ -290,49 +319,56 @@ export class MediaService {
     return { id, isFavorite }
   }
 
-  async findOne(id: string) {
-    const media = await this.mediaRepository.findOne({ where: { id } })
+  async findOne(id: string, user?: ScopeUser) {
+    const qb = this.mediaRepository.createQueryBuilder('m').where('m.id = :id', { id })
+    if (user) applyVisibility(qb, 'm', user)
+    const media = await qb.getOne()
+    // 不可见时同样返回 404，避免暴露资源是否存在
     if (!media) throw new NotFoundException('媒体不存在')
     return media
   }
 
-  async getTimeline() {
-    return this.mediaRepository
+  async getTimeline(user?: ScopeUser) {
+    const qb = this.mediaRepository
       .createQueryBuilder('m')
       .select('DISTINCT m.year', 'year')
       .addSelect('COUNT(*)', 'count')
       .groupBy('m.year')
       .orderBy('m.year', 'DESC')
-      .getRawMany()
+    if (user) applyVisibility(qb, 'm', user)
+    return qb.getRawMany()
   }
 
-  async getYears() {
-    const result = await this.mediaRepository
+  async getYears(user?: ScopeUser) {
+    const qb = this.mediaRepository
       .createQueryBuilder('m')
       .select('DISTINCT m.year', 'year')
       .orderBy('m.year', 'DESC')
-      .getRawMany()
+    if (user) applyVisibility(qb, 'm', user)
+    const result = await qb.getRawMany()
     return result.map((r: any) => r.year)
   }
 
   // 历史上的今天：与今天同月日的往年媒体（不含当年），按年份倒序
-  async getOnThisDay() {
+  async getOnThisDay(user?: ScopeUser) {
     const now = new Date()
     const md = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-    return this.mediaRepository
+    const qb = this.mediaRepository
       .createQueryBuilder('m')
       .where(`strftime('%m-%d', m.taken_at) = :md`, { md })
       .andWhere('m.year <> :year', { year: now.getFullYear() })
       .orderBy('m.taken_at', 'DESC')
-      .getMany()
+    if (user) applyVisibility(qb, 'm', user)
+    return qb.getMany()
   }
 
   // 统计洞察：总量、类型、收藏、存储、年度分布、月度活跃、标签数、时间跨度
-  async getStats() {
-    const row = async (sql: string, ...args: any[]) =>
-      (await this.mediaRepository.query(sql, args))[0]
+  async getStats(user?: ScopeUser) {
+    const vis = user ? visibilitySql(user) : { sql: '1=1', params: [] }
+    const row = async (sql: string, ...extra: any[]) =>
+      (await this.mediaRepository.query(sql, [...vis.params, ...extra]))[0]
 
-    const total = (await row('SELECT COUNT(*) c FROM media')).c as number
+    const total = (await row(`SELECT COUNT(*) c FROM media WHERE ${vis.sql}`)).c as number
     if (!total) {
       return {
         total: 0, photos: 0, videos: 0, favorites: 0,
@@ -342,26 +378,42 @@ export class MediaService {
     }
 
     const byType = await this.mediaRepository.query(
-      'SELECT media_type t, COUNT(*) c FROM media GROUP BY media_type',
+      `SELECT media_type t, COUNT(*) c FROM media WHERE ${vis.sql} GROUP BY media_type`,
+      vis.params,
     )
-    const fav = (await row('SELECT COUNT(*) c FROM media WHERE is_favorite = 1')).c as number
-    const storage = (await row('SELECT COALESCE(SUM(file_size), 0) s FROM media')).s as number
+    const fav = (await row(`SELECT COUNT(*) c FROM media WHERE ${vis.sql} AND is_favorite = 1`)).c as number
+    const storage = (await row(`SELECT COALESCE(SUM(file_size), 0) s FROM media WHERE ${vis.sql}`)).s as number
     const years = await this.mediaRepository.query(
-      'SELECT year y, COUNT(*) c FROM media GROUP BY year ORDER BY y',
+      `SELECT year y, COUNT(*) c FROM media WHERE ${vis.sql} GROUP BY year ORDER BY y`,
+      vis.params,
     )
     // 月度活跃：跨所有年份统计"几月最常有记录"
     const months = await this.mediaRepository.query(
-      'SELECT month m, COUNT(*) c FROM media GROUP BY month ORDER BY c DESC, m',
+      `SELECT month m, COUNT(*) c FROM media WHERE ${vis.sql} GROUP BY month ORDER BY c DESC, m`,
+      vis.params,
     )
     const span = await this.mediaRepository.query(
-      'SELECT MIN(year) minY, MAX(year) maxY FROM media',
+      `SELECT MIN(year) minY, MAX(year) maxY FROM media WHERE ${vis.sql}`,
+      vis.params,
     )
-    const noteCount = (await row('SELECT COUNT(*) c FROM notes')).c as number
+    // 笔记统计同样限定在可见媒体内
+    const noteCount = (
+      await this.mediaRepository.query(
+        `SELECT COUNT(*) c FROM notes WHERE media_id IN (SELECT id FROM media WHERE ${vis.sql})`,
+        vis.params,
+      )
+    )[0].c as number
 
     // 标签去重数：必须走实体仓库（query() 返回的是 JSONB 二进制 Buffer，无法 JSON.parse）
-    const noteRows = await this.mediaRepository.manager.find(Note, {
-      select: { tags: true },
-    })
+    const visibleIds: string[] = (
+      await this.mediaRepository.query(`SELECT id FROM media WHERE ${vis.sql}`, vis.params)
+    ).map((r: any) => r.id)
+    const noteRows = visibleIds.length
+      ? await this.mediaRepository.manager.find(Note, {
+          where: { mediaId: In(visibleIds) },
+          select: { tags: true },
+        })
+      : []
     const tagSet = new Set<string>()
     for (const n of noteRows) {
       for (const t of n.tags || []) if (t) tagSet.add(String(t))
@@ -384,37 +436,43 @@ export class MediaService {
     }
   }
 
-  async getMonths(year: number) {    const result = await this.mediaRepository
+  async getMonths(year: number, user?: ScopeUser) {
+    const qb = this.mediaRepository
       .createQueryBuilder('m')
       .select('DISTINCT m.month', 'month')
       .addSelect('COUNT(*)', 'count')
       .where('m.year = :year', { year })
       .groupBy('m.month')
       .orderBy('m.month', 'ASC')
-      .getRawMany()
-    return result
+    if (user) applyVisibility(qb, 'm', user)
+    return qb.getRawMany()
   }
 
-  async getDays(year: number, month: number) {
-    const result = await this.mediaRepository
+  async getDays(year: number, month: number, user?: ScopeUser) {
+    const qb = this.mediaRepository
       .createQueryBuilder('m')
       .select('DISTINCT m.day', 'day')
       .addSelect('COUNT(*)', 'count')
       .where('m.year = :year AND m.month = :month', { year, month })
       .groupBy('m.day')
       .orderBy('m.day', 'ASC')
-      .getRawMany()
-    return result
+    if (user) applyVisibility(qb, 'm', user)
+    return qb.getRawMany()
   }
 
-  async remove(id: string) {
+  async remove(id: string, user?: ScopeUser) {
     // 先取出路径再条件删除：DELETE ... WHERE id = 影响行数为 0 说明已被其他并发请求删掉，
     // 直接按幂等处理（返回成功），避免第二次删除抛 EntityNotFound 变成 500。
     const media = await this.mediaRepository.findOne({
       where: { id },
-      select: { id: true, originalPath: true, thumbnailPath: true },
+      select: { id: true, originalPath: true, thumbnailPath: true, uploadedBy: true },
     })
     if (!media) return { message: '媒体已删除' }
+
+    // 仅上传者本人或管理员可删
+    if (user && !canMutate(user, media.uploadedBy)) {
+      throw new ForbiddenException('无权删除该媒体')
+    }
 
     const res = await this.mediaRepository.delete({ id: media.id })
     if (!res.affected) return { message: '媒体已删除' }

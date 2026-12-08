@@ -19,6 +19,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isLoggedIn = computed(() => !!token.value)
   const isAdmin = computed(() => user.value?.role === 'ADMIN')
+  // 是否已加入家庭组，供前端提示
+  const hasFamily = computed(() => !!user.value?.currentFamilyId)
 
   async function login(identifier, password) {
     const data = await authApi.login({ identifier, password })
@@ -44,8 +46,17 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function fetchMe() {
+    if (!token.value) return null
     const data = await usersApi.getMe()
     user.value = data
+    // 同步持久化，避免刷新后家庭组状态回退
+    const raw = localStorage.getItem('auth')
+    try {
+      const saved = raw ? JSON.parse(raw) : {}
+      localStorage.setItem('auth', JSON.stringify({ ...saved, token: token.value, user: data }))
+    } catch {
+      localStorage.setItem('auth', JSON.stringify({ token: token.value, user: data }))
+    }
     return data
   }
 
@@ -76,5 +87,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, user, isLoggedIn, isAdmin, login, register, fetchMe, logout, setUser }
+  return { token, user, isLoggedIn, isAdmin, hasFamily, login, register, fetchMe, logout, setUser }
 })

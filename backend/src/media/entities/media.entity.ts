@@ -66,6 +66,11 @@ export class Media {
   @Column({ name: 'family_id', type: 'varchar', nullable: true })
   familyId: string
 
+  /** 可见性：PRIVATE 仅本人 / FAMILY 本组 / PUBLIC 所有人。由上传者所处状态决定 */
+  @Index('IDX_media_visibility', ['visibility'])
+  @Column({ name: 'visibility', type: 'varchar', length: 16, default: 'PRIVATE' })
+  visibility: string
+
   @ManyToOne(() => User, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'uploaded_by' })
   uploader: User

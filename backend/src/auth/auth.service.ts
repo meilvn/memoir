@@ -33,8 +33,14 @@ export class AuthService {
     const user = await this.validateUser(identifier, password)
     if (!user) throw new UnauthorizedException('用户名或密码错误')
 
-    const payload = { sub: user.id, username: user.username, role: user.role }
-    const accessToken = this.jwtService.sign(payload)  // 负责签发token，{ sub, username, role }按 JWT 标准编码
+    // ver 用于让旧 token 失效（成员变更/踢下线时递增 tokenVersion）
+    const payload = {
+      sub: user.id,
+      username: user.username,
+      role: user.role,
+      ver: user.tokenVersion ?? 0,
+    }
+    const accessToken = this.jwtService.sign(payload)
 
     return {
       access_token: accessToken,
@@ -45,6 +51,7 @@ export class AuthService {
         nickname: user.nickname,
         avatarUrl: user.avatarUrl,
         role: user.role,
+        familyId: user.currentFamilyId || null,
       },
     }
   }
@@ -79,6 +86,7 @@ export class AuthService {
       sub: result.id,
       username: result.username,
       role: result.role,
+      ver: 0,
     })
     return {
       access_token: accessToken,
@@ -89,6 +97,7 @@ export class AuthService {
         nickname: result.nickname,
         avatarUrl: result.avatarUrl,
         role: result.role,
+        familyId: null,
       },
     }
   }
