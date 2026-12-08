@@ -103,6 +103,18 @@ export const authApi = {
   resetPassword: (data) => api.post('/auth/reset-password', data),
 }
 
+// 家庭组管理（仅管理员）
+export const familiesApi = {
+  getAll: () => api.get('/families'),
+  getOne: (id) => api.get(`/families/${id}`),
+  getMembers: (id) => api.get(`/families/${id}/members`),
+  create: (data) => api.post('/families', data),
+  update: (id, data) => api.patch(`/families/${id}`, data),
+  addMember: (id, userId) => api.post(`/families/${id}/members`, { userId }),
+  removeMember: (id, userId) => api.delete(`/families/${id}/members/${userId}`),
+  remove: (id) => api.delete(`/families/${id}`),
+}
+
 // 静态资源签名：每张图一个 5 分钟、绑定路径的短票，替代原来的 ?token=<jwt>
 export const filesApi = {
   sign: (path) => api.post('/files/sign', { path }),

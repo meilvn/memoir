@@ -25,6 +25,13 @@ export class FamilyBootstrapService implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap() {
+    // 清理孤儿成员记录（用户已删除但关系残留）
+    await this.members
+      .createQueryBuilder()
+      .delete()
+      .where('user_id NOT IN (SELECT id FROM users)')
+      .execute()
+
     const users = await this.users.find({ order: { createdAt: 'ASC' } })
     if (!users.length) return
 

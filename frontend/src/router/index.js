@@ -120,6 +120,12 @@ const routes = [
     meta: { title: '用户管理', requiresAuth: true, requiresAdmin: true },
   },
   {
+    path: '/admin/families',
+    name: 'AdminFamilies',
+    component: () => import('@/views/admin/AdminFamiliesView.vue'),
+    meta: { title: '家庭组管理', requiresAuth: true, requiresAdmin: true },
+  },
+  {
     path: '/admin/logs',
     name: 'AdminLogs',
     component: () => import('@/views/admin/LogsView.vue'),

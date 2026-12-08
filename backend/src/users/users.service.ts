@@ -136,6 +136,8 @@ export class UsersService {
     // 条件删除 + affected 判断：并发双删时第二次按幂等返回，不抛 EntityNotFound
     const res = await this.usersRepository.delete({ id: userId })
     if (!res.affected) return { message: '用户已删除' }
+    // 同步清除家庭组成员关系，避免留下孤儿记录
+    await this.usersRepository.manager.delete('family_members', { user_id: userId })
     this.removeLocalAvatar(user.avatarUrl)
     return { message: '用户已删除' }
   }

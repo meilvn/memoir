@@ -121,6 +121,7 @@ const navLinks = computed(() => [
   ...(userStore.isAdmin
     ? [
         { to: '/admin/users', icon: 'user', label: '成员' },
+        { to: '/admin/families', icon: 'folder', label: '家庭组' },
         { to: '/admin/logs', icon: 'list', label: '日志' },
       ]
     : []),
