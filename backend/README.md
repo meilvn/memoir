@@ -20,6 +20,7 @@ src/
   auth/               注册、登录、密码重置、JWT 配置和策略
   users/              用户资料与用户管理
   media/              媒体上传、查询、元数据、收藏与删除
+  media/tagging/      本地 AI 打标编排与 provider（ollama / pyimgtag），图片不出本机
   albums/             相册与媒体关联
   notes/              媒体相关回忆、标签和心情
   admin/              管理员用户管理 API
@@ -72,6 +73,9 @@ npm run seed
 | `UPLOAD_DIR` | 上传目录配置 |
 | `MAX_FILE_SIZE` | 上传大小配置 |
 | `PORT` | `.env` 中有此变量，但当前 `src/main.ts` 将监听端口写死为 `3000`，修改环境变量不会改变监听端口 |
+| `TAG_PROVIDER` | 本地打标提供方：`ollama`（直连本地 Ollama，默认）/ `pyimgtag`（子进程调脚本）/ `none`（不打标） |
+| `OLLAMA_HOST` | 本地 Ollama 地址，默认 `http://127.0.0.1:11434` |
+| `VISION_MODEL` | Ollama 视觉模型名，默认 `minicpm-v`；模型不可用时媒体标记 `FAILED`，不影响上传浏览 |
 
 生产环境请为 JWT 配置独立且强随机的密钥，不要使用仓库中的开发用 `.env` 默认值；同时应使用可靠的持久化卷保存数据库、上传文件和缩略图。TypeORM 当前启用了 `synchronize: true`，部署前应评估并改用显式数据库迁移。
 
@@ -131,6 +135,7 @@ Authorization: Bearer <access_token>
 | `GET` | `/media/stats` | JWT | 获取媒体统计数据。 |
 | `GET` | `/media/:id` | JWT | 获取单个媒体详情。 |
 | `PATCH` | `/media/:id/favorite` | JWT | 切换媒体收藏状态。 |
+| `POST` | `/media/:id/retag` | JWT | 手动重试本地 AI 打标；仅上传者本人或管理员可操作。 |
 | `DELETE` | `/media/:id` | JWT | 删除媒体。 |
 
 `GET /media` 查询参数（均可选）：
@@ -143,7 +148,11 @@ Authorization: Bearer <access_token>
 | `mediaType` | `PHOTO` 或 `VIDEO` |
 | `favorite` | `true`、`false` 或 `1` 等布尔值表示；传 true 时只查询收藏项 |
 | `keyword` | 搜索关键词，最长 100 字符；匹配文件名、备注内容、标签和心情 |
-| `tag`、`mood` | 按标签或心情筛选 |
+| `tag`、`mood` | 按人工标签或心情筛选 |
+| `aiTag` | 按本地 AI 标签精确匹配（与人工标签分开存储） |
+| `sceneCategory` | 按场景分类等值匹配 |
+| `emotionalTone` | 按情绪基调等值匹配 |
+| `place` | 按地点模糊匹配城市/国家 |
 | `page` | 页码，整数且至少为 1 |
 | `limit` | 每页数量，1–500 |
 | `startDate`、`endDate` | 日期范围字符串 |

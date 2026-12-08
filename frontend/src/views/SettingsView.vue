@@ -496,7 +496,7 @@ function handleLogout() {
 }
 
 /* ===== 移动端适配 ===== */
-@media (max-width: 640px) {
+@media (max-width: $bp-mobile) {
   .page-title {
     font-size: $text-2xl;
     margin-bottom: $space-4;
@@ -505,6 +505,12 @@ function handleLogout() {
   .setting-item,
   .profile-row {
     padding: $space-3 $space-4;
+  }
+
+  /* 手机：头像居中在上 */
+  .profile-row {
+    flex-direction: column;
+    text-align: center;
   }
 
   /* 主题切换在窄屏下占满整行 */

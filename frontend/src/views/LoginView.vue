@@ -714,8 +714,14 @@ async function handleLogin() {
 .toggle-password {
   position: absolute;
   right: 0;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 0;
+  bottom: 0;
+  /* 用 flex 居中而非 transform: translateY(-50%)：
+   * 触屏 :active 时的按压动画会覆盖 transform，导致图标上下跳动。
+   * 同时按钮撑满输入框高度，点击热区从 ~30px 增大到 48px。
+   */
+  display: flex;
+  align-items: center;
   background: none;
   border: none;
   cursor: pointer;

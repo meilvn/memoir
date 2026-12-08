@@ -1908,7 +1908,7 @@ onUnmounted(() => {
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: $bp-mobile) {
   .hero {
     padding: $space-5 0 $space-4;
     border-radius: $radius-md;
@@ -1922,6 +1922,28 @@ onUnmounted(() => {
     font-size: $text-2xl;
   }
 
+  /* 手机：主图排在文案与统计之后，占满宽度 */
+  .hero-photo-wrap {
+    order: 0;
+    width: 100%;
+  }
+
+  /* 快捷入口 2×2，卡片纵向排布 */
+  .quick-nav {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .quick-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: $space-2;
+  }
+
+  .recent-grid,
+  .otd-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
   .journey {
     padding: $space-6 0;
   }
@@ -1929,6 +1951,18 @@ onUnmounted(() => {
   .timeline-nodes {
     flex-wrap: wrap;
     gap: $space-3;
+  }
+}
+
+/* 平板 641–1024：快捷入口与回忆墙 4 列 */
+@media (min-width: calc(#{$bp-mobile} + 1px)) and (max-width: $bp-tablet) {
+  .quick-nav {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .recent-grid,
+  .otd-grid {
+    grid-template-columns: repeat(4, 1fr);
   }
 }
 </style>

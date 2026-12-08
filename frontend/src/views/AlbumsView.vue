@@ -175,6 +175,15 @@ function goDetail(id) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: $space-5;
+
+  @media (min-width: calc(#{$bp-mobile} + 1px)) and (max-width: $bp-tablet) {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  @media (max-width: $bp-mobile) {
+    grid-template-columns: repeat(2, 1fr);
+    gap: $space-3;
+  }
 }
 
 .album-card {
@@ -271,9 +280,4 @@ function goDetail(id) {
   animation: shimmer 1.5s infinite;
 }
 
-@media (max-width: 640px) {
-  .albums-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
 </style>

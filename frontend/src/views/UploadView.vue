@@ -152,7 +152,7 @@ async function submit() {
 
 <style scoped lang="scss">
 .upload-page {
-  max-width: 900px;
+  max-width: 720px;
   margin: 0 auto;
   padding: $space-6 $space-5 $space-8;
 }
@@ -351,13 +351,29 @@ async function submit() {
   justify-content: flex-end;
 }
 
-@media (max-width: 640px) {
+/* 平板 641–1024：预览 4 列 */
+@media (min-width: calc(#{$bp-mobile} + 1px)) and (max-width: $bp-tablet) {
+  .preview-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* 手机 ≤640：预览 3 列，上传按钮全宽 */
+@media (max-width: $bp-mobile) {
   .upload-page {
     padding: $space-5 $space-4 $space-6;
   }
 
   .preview-grid {
     grid-template-columns: repeat(3, 1fr);
+  }
+
+  .upload-actions {
+    justify-content: stretch;
+  }
+
+  .upload-actions .btn {
+    width: 100%;
   }
 }
 </style>

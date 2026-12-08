@@ -223,7 +223,7 @@ const draft = ref('')
 const thinking = ref(false)
 const isNarrow = ref(false)
 // 内联定位（left / bottom / --xt-bottom），由 placePanel 计算后注入 :style
-const panelPos = ref({ left: 'auto', right: 'auto', bottom: '', '--xt-bottom': '140px' })
+const panelPos = ref({ bottom: '', '--xt-bottom': '140px' })
 
 // 本地缓存按用户隔离
 const currentUserId = computed(() => authStore.user?.id || '')
@@ -274,7 +274,9 @@ function placePanel() {
   panelPos.value.right = 'auto'
 
   if (isNarrow.value) {
-    // 小屏交给 CSS（.is-narrow），只把间距写进变量供 max-height 计算
+    // 小屏交给 CSS（.is-narrow）：删掉内联 left/right，避免内联声明压住 CSS 边距
+    delete panelPos.value.left
+    delete panelPos.value.right
     panelPos.value.bottom = ''
     panelPos.value['--xt-bottom'] = `${Math.round(88 + PET_GAP)}px`
     return
@@ -306,10 +308,7 @@ function ensureNoOverlap() {
   }
 
   if (isNarrow.value) {
-    // 小屏：面板全宽，一定与小陶横向相交，只校验纵向
-    if (rect.bottom <= petRect.top) return
-    const next = (parseFloat(panelPos.value['--xt-bottom']) || 0) + (rect.bottom - petRect.top) + PET_GAP
-    panelPos.value['--xt-bottom'] = `${Math.round(next)}px`
+    // 小屏抽屉贴底、层级高于小陶，无需纵向推挤
     return
   }
 
@@ -613,10 +612,10 @@ onBeforeUnmount(() => {
   &.is-narrow {
     left: 12px;
     right: 12px;
+    bottom: 12px;
     width: auto;
-    --xt-bottom: 88px;
-    bottom: var(--xt-bottom);
-    max-height: min(70vh, calc(100vh - var(--xt-bottom) - 16px));
+    border-radius: $radius-lg;
+    max-height: min(82dvh, calc(100dvh - 24px));
   }
 }
 
@@ -1060,6 +1059,11 @@ onBeforeUnmount(() => {
   }
 }
 
+/* 窄屏（手机）：气泡收窄、结果两列、统计 2×2 */
+.is-narrow .xt-bubble { max-width: 82%; }
+.is-narrow .xt-grid { grid-template-columns: repeat(2, 1fr); }
+.is-narrow .xt-stats { grid-template-columns: repeat(2, 1fr); }
+
 /* ---- 进出场 ---- */
 .xt-panel-enter-active,
 .xt-panel-leave-active {
@@ -1069,6 +1073,10 @@ onBeforeUnmount(() => {
 .xt-panel-leave-to {
   opacity: 0;
   transform: translateY(10px) scale(0.94);
+}
+.is-narrow.xt-panel-enter-from,
+.is-narrow.xt-panel-leave-to {
+  transform: translateY(100%);
 }
 
 @media (prefers-reduced-motion: reduce) {

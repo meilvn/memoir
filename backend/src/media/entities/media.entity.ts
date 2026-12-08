@@ -58,6 +58,34 @@ export class Media {
   @Column({ name: 'exif_data', type: 'jsonb', nullable: true })
   exifData: Record<string, any>
 
+  // ===== 本地 AI 打标结果（pyimgtag / 本地视觉模型），原图不进 LLM =====
+  // PENDING 待打标 / DONE 已完成 / FAILED 失败（可重试）
+  @Column({ name: 'tag_status', type: 'varchar', length: 16, default: 'PENDING' })
+  tagStatus: 'PENDING' | 'DONE' | 'FAILED'
+
+  // AI 标签数组；人工标签仍在 notes.tags，两者分开存储
+  @Column({ name: 'ai_tags', type: 'jsonb', nullable: true })
+  aiTags: string[] | null
+
+  @Column({ name: 'scene_summary', type: 'text', nullable: true })
+  sceneSummary: string | null
+
+  @Column({ name: 'scene_category', type: 'varchar', length: 32, nullable: true })
+  sceneCategory: string | null
+
+  @Column({ name: 'emotional_tone', type: 'varchar', length: 16, nullable: true })
+  emotionalTone: string | null
+
+  // { city, country, lat, lon }，仅来自 EXIF GPS 反查，不做猜测
+  @Column({ name: 'location', type: 'jsonb', nullable: true })
+  location: Record<string, any> | null
+
+  @Column({ name: 'significance', type: 'varchar', length: 16, nullable: true })
+  significance: string | null
+
+  @Column({ name: 'tagged_at', type: 'datetime', nullable: true })
+  taggedAt: Date | null
+
   @Column({ name: 'uploaded_by', type: 'uuid', nullable: true })
   uploadedBy: string
 

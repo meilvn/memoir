@@ -592,13 +592,34 @@ $delete-width: 84px;
   }
 }
 
-// 小屏收窄按钮，保证正文可读
-@media (max-width: 640px) {
+/* 平板 641–1024：故事墙两列横卡 */
+@media (min-width: calc(#{$bp-mobile} + 1px)) and (max-width: $bp-tablet) {
+  .stories-timeline {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: $space-4;
+    padding-left: 0;
+  }
+
+  .stories-timeline::before,
+  .story-item::before {
+    display: none;
+  }
+}
+
+/* 手机 ≤640：上图下文纵向卡，收窄删除按钮 */
+@media (max-width: $bp-mobile) {
   $delete-width-sm: 68px;
 
   .story-body {
+    flex-direction: column;
     gap: $space-3;
     padding: $space-3;
+  }
+
+  .story-thumb {
+    width: 100%;
+    height: 150px;
   }
 
   .story-card:hover,

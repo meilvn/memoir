@@ -47,6 +47,27 @@ export class QueryMediaDto {
   @IsString()
   tag?: string
 
+  // ===== 本地 AI 打标维度（与人工 tag 分开）=====
+  // AI 标签（数组元素精确匹配）
+  @IsOptional()
+  @IsString()
+  aiTag?: string
+
+  // 场景分类 / 情绪基调：标量列，等值匹配
+  @IsOptional()
+  @IsString()
+  sceneCategory?: string
+
+  @IsOptional()
+  @IsString()
+  emotionalTone?: string
+
+  // 地点：模糊匹配 location.city / location.country
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  place?: string
+
   @IsOptional()
   @IsString()
   mood?: string

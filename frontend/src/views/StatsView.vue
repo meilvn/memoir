@@ -208,7 +208,7 @@ function goYear(year) {
   grid-template-columns: repeat(4, 1fr);
   gap: $space-4;
 
-  @media (max-width: 720px) {
+  @media (max-width: $bp-mobile) {
     grid-template-columns: repeat(2, 1fr);
   }
 }
@@ -220,7 +220,7 @@ function goYear(year) {
   gap: $space-4;
   margin-bottom: $space-5;
 
-  @media (max-width: 720px) {
+  @media (max-width: $bp-mobile) {
     grid-template-columns: repeat(2, 1fr);
   }
 }
@@ -362,7 +362,11 @@ function goYear(year) {
   gap: $space-4;
   margin-bottom: $space-5;
 
-  @media (max-width: 720px) {
+  @media (min-width: calc(#{$bp-mobile} + 1px)) and (max-width: $bp-tablet) {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  @media (max-width: $bp-mobile) {
     grid-template-columns: 1fr;
   }
 }

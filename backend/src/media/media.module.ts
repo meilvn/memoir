@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm'
 import { MulterModule } from '@nestjs/platform-express'
 import { MediaService } from './media.service'
 import { MediaController } from './media.controller'
+import { TaggingService } from './tagging/tagging.service'
 import { Media } from '@media/entities/media.entity'
 import { diskStorage } from 'multer'
 import { extname, join } from 'path'
@@ -22,8 +23,8 @@ import { randomUUID } from 'crypto'
       limits: { fileSize: 500 * 1024 * 1024 },
     }),
   ],
-  providers: [MediaService],
+  providers: [MediaService, TaggingService],
   controllers: [MediaController],
-  exports: [MediaService, TypeOrmModule],
+  exports: [MediaService, TaggingService, TypeOrmModule],
 })
 export class MediaModule {}

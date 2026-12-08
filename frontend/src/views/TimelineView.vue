@@ -506,4 +506,24 @@ function formatDuration(seconds) {
 .skeleton-month {
   height: 140px;
 }
+
+/* 平板 641–1024：媒体墙 4 列 */
+@media (min-width: calc(#{$bp-mobile} + 1px)) and (max-width: $bp-tablet) {
+  .year-media,
+  .loading-months {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* 手机 ≤640：媒体墙 3 列 */
+@media (max-width: $bp-mobile) {
+  .timeline-page {
+    padding: $space-5 $space-4 $space-6;
+  }
+
+  .year-media,
+  .loading-months {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
 </style>

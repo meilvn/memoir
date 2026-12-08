@@ -35,6 +35,13 @@ $font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', seri
 $font-sans: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 $font-mono: 'SF Mono', 'Consolas', 'Liberation Mono', 'Courier New', monospace;
 
+// ----- 响应式断点（统一三档，替代原先 640·720·768·900·1200 混用）-----
+// 手机 ≤640px；平板 641–1024px；桌面 ≥1025px
+$bp-mobile: 640px;
+$bp-tablet: 1024px;
+// 导航全显起点：11 项横向导航需要更宽空间，≤此宽度折叠进“更多”抽屉（覆盖 iPad 横屏 ~1080）
+$bp-nav-desktop: 1280px;
+
 // ----- 字号阶 -----
 $text-xs: 0.75rem;
 $text-sm: 0.875rem;

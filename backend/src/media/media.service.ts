@@ -18,6 +18,7 @@ import { Media } from '@media/entities/media.entity'
 import { Album } from '@albums/entities/album.entity'
 import { Note } from '@notes/entities/note.entity'
 import { QueryMediaDto } from '@media/dto/query-media.dto'
+import { TaggingService } from '@media/tagging/tagging.service'
 import { ConcurrencyLimit } from '@common/security/concurrency-limit'
 import {
   ScopeUser,
@@ -54,6 +55,7 @@ export class MediaService {
   constructor(
     @InjectRepository(Media)
     private mediaRepository: Repository<Media>,
+    private readonly taggingService: TaggingService,
   ) {
     ensureDir(UPLOAD_DIR)
     ensureDir(THUMB_DIR)
@@ -190,6 +192,9 @@ export class MediaService {
     try { unlinkSync(file.path) } catch {}
     try { unlinkSync(tmpPath) } catch {}
 
+    // 异步本地打标：不阻塞上传响应，失败由 worker 落 FAILED
+    this.taggingService.enqueueTag(saved.id)
+
     return saved
   }
 
@@ -222,6 +227,8 @@ export class MediaService {
     if (dto.favorite) qb.andWhere('m.is_favorite = 1')
     if (dto.startDate) qb.andWhere('m.taken_at >= :start', { start: dto.startDate })
     if (dto.endDate) qb.andWhere('m.taken_at <= :end', { end: dto.endDate })
+    if (dto.sceneCategory) qb.andWhere('m.scene_category = :sceneCategory', { sceneCategory: dto.sceneCategory })
+    if (dto.emotionalTone) qb.andWhere('m.emotional_tone = :emotionalTone', { emotionalTone: dto.emotionalTone })
 
     // 关键词搜索：文件名 + 备注内容 + 备注标签 + 心情（LEFT JOIN 保证无备注的媒体也能匹配文件名）
     let joined = false
@@ -249,6 +256,39 @@ export class MediaService {
         select: { mediaId: true, tags: true },
       })
       const ids = notes.filter((n) => (n.tags || []).includes(dto.tag as string)).map((n) => n.mediaId)
+      if (!ids.length) {
+        return { items: [], total: 0, page: dto.page || 1, limit: dto.limit || 30, totalPages: 0 }
+      }
+      qb.andWhere('m.id IN (:...ids)', { ids })
+    }
+
+    // AI 标签 / 地点：jsonb 列 LIKE 不可靠，同人工 tag 的做法——JS 侧筛出 id 再 IN
+    if (dto.aiTag?.trim() || dto.place?.trim()) {
+      const aiRows = await this.mediaRepository.find({
+        select: { id: true, aiTags: true, location: true },
+      })
+      let ids = aiRows.map((m) => m.id)
+
+      if (dto.aiTag?.trim()) {
+        const tag = dto.aiTag.trim()
+        ids = aiRows.filter((m) => (m.aiTags || []).includes(tag)).map((m) => m.id)
+      }
+
+      if (dto.place?.trim()) {
+        const kw = dto.place.trim().toLowerCase()
+        const current = new Set(ids)
+        ids = aiRows
+          .filter((m) => {
+            const loc = m.location || {}
+            return (
+              current.has(m.id) &&
+              (String(loc.city || '').toLowerCase().includes(kw) ||
+                String(loc.country || '').toLowerCase().includes(kw))
+            )
+          })
+          .map((m) => m.id)
+      }
+
       if (!ids.length) {
         return { items: [], total: 0, page: dto.page || 1, limit: dto.limit || 30, totalPages: 0 }
       }
@@ -326,6 +366,11 @@ export class MediaService {
 
     if (!res.affected) throw new NotFoundException('媒体不存在')
     return { id, isFavorite }
+  }
+
+  /** 手动重试本地 AI 打标（权限校验在 TaggingService 内完成） */
+  retag(id: string, user?: ScopeUser) {
+    return this.taggingService.retag(id, user)
   }
 
   async findOne(id: string, user?: ScopeUser) {

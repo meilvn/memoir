@@ -40,6 +40,37 @@
         </div>
       </div>
 
+      <!-- 本地 AI 识别结果（图片不进远程 LLM） -->
+      <div class="ai-section">
+        <div class="ai-header">
+          <h3 class="section-title">AI 识别</h3>
+          <button
+            v-if="tagStatus === 'FAILED'"
+            class="btn btn-ghost"
+            :disabled="retagging"
+            @click="retryTag"
+          >
+            {{ retagging ? '提交中…' : '重试识别' }}
+          </button>
+        </div>
+
+        <p v-if="tagStatus === 'PENDING'" class="ai-hint">正在本地识别中…</p>
+        <p v-else-if="tagStatus === 'FAILED'" class="ai-hint">识别失败，可点击重试。</p>
+
+        <template v-else-if="tagStatus === 'DONE'">
+          <div v-if="media.aiTags?.length" class="ai-tags">
+            <span v-for="t in media.aiTags" :key="t" class="ai-tag">{{ t }}</span>
+          </div>
+          <div v-if="aiFields.length" class="exif-grid">
+            <div v-for="f in aiFields" :key="f.label" class="exif-item">
+              <span class="exif-label">{{ f.label }}</span>
+              <span class="exif-value">{{ f.value }}</span>
+            </div>
+          </div>
+          <p v-if="!media.aiTags?.length && !aiFields.length" class="ai-hint">未提取到有效信息。</p>
+        </template>
+      </div>
+
       <div class="note-section">
         <div class="note-header">
           <h3>回忆备注</h3>
@@ -153,6 +184,53 @@ const exifFields = computed(() => {
   if (exif.LensModel) fields.push({ label: '镜头', value: exif.LensModel })
   return fields
 })
+
+// 场景分类 / 情绪：兼容 pyimgtag 英文枚举与 Ollama 中文输出
+const CAT_LABELS = {
+  indoor_home: '居家室内',
+  indoor_work: '居家工作',
+  outdoor_leisure: '户外休闲',
+  outdoor_travel: '户外旅行',
+  transport: '交通',
+  other: '其他',
+}
+const TONE_LABELS = {
+  positive: '积极',
+  neutral: '平和',
+  negative: '低落',
+  mixed: '复杂',
+}
+
+const retagging = ref(false)
+
+// 历史媒体可能没有 tag_status，空值按可重试处理
+const tagStatus = computed(() => media.value?.tagStatus || 'FAILED')
+
+const aiFields = computed(() => {
+  const m = media.value
+  if (!m) return []
+  const loc = m.location || {}
+  const fields = []
+  if (m.sceneSummary) fields.push({ label: '场景', value: m.sceneSummary })
+  if (m.sceneCategory) fields.push({ label: '分类', value: CAT_LABELS[m.sceneCategory] || m.sceneCategory })
+  if (m.emotionalTone) fields.push({ label: '情绪', value: TONE_LABELS[m.emotionalTone] || m.emotionalTone })
+  if (loc.city || loc.country) fields.push({ label: '地点', value: [loc.country, loc.city].filter(Boolean).join(' ') })
+  return fields
+})
+
+async function retryTag() {
+  if (!media.value) return
+  retagging.value = true
+  try {
+    await mediaApi.retag(media.value.id)
+    toast.success('已重新提交识别')
+    await loadMedia()
+  } catch {
+    toast.error('重试失败')
+  } finally {
+    retagging.value = false
+  }
+}
 
 onMounted(loadMedia)
 
@@ -390,6 +468,48 @@ async function executeDelete() {
   color: var(--text-primary);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+/* ===== AI 识别区块 ===== */
+.ai-section {
+  padding: $space-4 $space-5;
+  border-top: 1px solid var(--border);
+
+  .ai-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: $space-3;
+
+    .section-title {
+      font-size: $text-sm;
+      font-weight: 600;
+      color: var(--text-secondary);
+      letter-spacing: 0.04em;
+    }
+  }
+
+  .ai-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: $space-3;
+  }
+
+  .ai-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    background: $primary-soft;
+    color: var(--primary);
+    border-radius: $radius-full;
+    font-size: $text-xs;
+  }
+
+  .ai-hint {
+    color: var(--text-muted);
+    font-size: $text-sm;
+  }
 }
 
 .note-header {

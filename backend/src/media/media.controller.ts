@@ -71,6 +71,13 @@ export class MediaController {
     return this.mediaService.toggleFavorite(id, user)
   }
 
+  // 手动重试本地 AI 打标
+  @Post(':id/retag')
+  @AuditLog('media', 'retag')
+  retag(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.mediaService.retag(id, user)
+  }
+
   @Delete(':id')
   @AuditLog('media', 'delete')
   remove(@Param('id') id: string, @CurrentUser() user: any) {

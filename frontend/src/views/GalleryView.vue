@@ -583,9 +583,8 @@ async function executeDelete() {
   columns: 4;
   column-gap: $space-4;
 
-  @media (max-width: 1200px) { columns: 3; }
-  @media (max-width: 768px) { columns: 2; }
-  @media (max-width: 480px) { columns: 1; }
+  @media (max-width: $bp-tablet) { columns: 3; }
+  @media (max-width: $bp-mobile) { columns: 2; }
 
   &.grid {
     columns: 1;
@@ -593,8 +592,11 @@ async function executeDelete() {
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: $space-4;
 
-    @media (max-width: 480px) {
-      grid-template-columns: 1fr;
+    @media (max-width: $bp-tablet) {
+      grid-template-columns: repeat(3, 1fr);
+    }
+    @media (max-width: $bp-mobile) {
+      grid-template-columns: repeat(2, 1fr);
     }
   }
 }
@@ -604,7 +606,10 @@ async function executeDelete() {
   grid-template-columns: repeat(4, 1fr);
   gap: $space-4;
 
-  @media (max-width: 768px) {
+  @media (max-width: $bp-tablet) {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  @media (max-width: $bp-mobile) {
     grid-template-columns: repeat(2, 1fr);
   }
 }

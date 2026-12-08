@@ -469,9 +469,32 @@ function onDateChange() {
 }
 
 /* ===== 响应式优化 ===== */
-@media (max-width: 768px) {
+/* 平板 641–1024：搜索框弹性收缩，控件允许换行 */
+@media (min-width: calc(#{$bp-mobile} + 1px)) and (max-width: $bp-tablet) {
+  .search-box {
+    flex: 1 1 160px;
+  }
+
+  .search-input {
+    width: 100%;
+  }
+}
+
+/* 手机 ≤640：标题与控件纵向堆叠，搜索独占一行 */
+@media (max-width: $bp-mobile) {
+  .gallery-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: $space-3;
+  }
+
   .gallery-controls {
+    width: 100%;
     gap: $space-2;
+  }
+
+  .search-box {
+    flex: 1 1 100%;
   }
 
   .search-input {
@@ -491,17 +514,6 @@ function onDateChange() {
 
   .upload-trigger span {
     display: none;
-  }
-}
-
-@media (max-width: 640px) {
-  .gallery-header {
-    flex-direction: column;
-    gap: $space-3;
-  }
-
-  .gallery-controls {
-    width: 100%;
   }
 
   .date-filter-bar {

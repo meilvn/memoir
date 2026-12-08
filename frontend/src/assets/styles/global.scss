@@ -62,6 +62,10 @@
 
 html {
   scroll-behavior: smooth;
+  /* 禁用双击缩放：只去掉双击放大和 300ms 点击延迟，保留滚动与双指缩放（无障碍）。
+   * 不用 viewport 的 user-scalable=no：iOS Safari 会忽略，且会剥夺需要缩放用户的权利。
+   */
+  touch-action: manipulation;
 }
 
 body {
@@ -106,11 +110,14 @@ input, textarea, select {
   font-size: max(16px, 1em);
 }
 
-/* 触屏设备没有 hover：让按钮在按下时给出明确反馈 */
+/* 触屏设备没有 hover：让按钮在按下时给出明确反馈。
+ * 用独立的 scale 属性而不是 transform：后者会覆盖组件自身的 transform
+ * （如 translateY(-50%) 居中），导致按下时元素跳动。
+ */
 @media (hover: none) {
   button:active:not(:disabled),
   .btn:active:not(:disabled) {
-    transform: scale(0.97);
+    scale: 0.97;
     opacity: 0.88;
   }
 }
@@ -562,17 +569,26 @@ img {
 }
 
 // ===== Responsive =====
-@media (max-width: 768px) {
+// 手机 ≤640
+@media (max-width: $bp-mobile) {
   .page-container,
   .main-content {
     padding: $space-4;
   }
   .navbar {
     padding: 0 $space-4;
+  }
+  // 为固定在底部的手机 Tab 留出占位，避免内容被遮挡
+  .app-wrapper {
+    padding-bottom: 64px;
+  }
+}
 
-    .nav-links {
-      display: none;
-    }
+// 平板 641–1024：容器留白适度收窄
+@media (min-width: calc(#{$bp-mobile} + 1px)) and (max-width: $bp-tablet) {
+  .main-content,
+  .page-container {
+    padding: $space-5 $space-5;
   }
 }
 

@@ -126,4 +126,17 @@ const visibleTags = computed(() => (expanded.value ? props.tags : props.tags.sli
   opacity: 0.6;
   font-variant-numeric: tabular-nums;
 }
+
+@media (max-width: $bp-mobile) {
+  .tag-list {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+
+  .tag-chip {
+    flex-shrink: 0;
+  }
+}
 </style>
