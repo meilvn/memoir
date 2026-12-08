@@ -41,6 +41,7 @@ export class ChangePasswordDto {
   currentPassword: string
 
   @IsString()
-  @MinLength(6)
+  @MinLength(8, { message: '密码至少 8 位，需同时包含字母和数字' })
+  @MaxLength(100)
   newPassword: string
 }

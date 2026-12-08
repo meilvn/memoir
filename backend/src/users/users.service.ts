@@ -15,15 +15,15 @@ export class UsersService {
   ) {}
 
   async findAll() {
-    return this.usersRepository.find({
-      order: { createdAt: 'DESC' },
-    })
+    const rows = await this.usersRepository.find({ order: { createdAt: 'DESC' } })
+    return rows.map(({ passwordHash, resetToken, resetTokenExpires, tokenVersion, ...rest }: any) => rest)
   }
 
   async findOne(id: string) {
     const user = await this.usersRepository.findOne({ where: { id } })
     if (!user) throw new NotFoundException('用户不存在')
-    const { passwordHash, ...result } = user as any
+    // 剔除所有敏感字段，避免 resetToken 等经接口外泄
+    const { passwordHash, resetToken, resetTokenExpires, tokenVersion, ...result } = user as any
     return result
   }
 
@@ -49,7 +49,7 @@ export class UsersService {
     })
     try {
       const saved = await this.usersRepository.save(user)
-      const { passwordHash: _, ...result } = saved as any
+      const { passwordHash: _, resetToken, resetTokenExpires, tokenVersion, ...result } = saved as any
       return result
     } catch (err: any) {
       if (String(err?.driverError?.code || err?.code || '').startsWith('SQLITE_CONSTRAINT_UNIQUE')) {
@@ -116,15 +116,26 @@ export class UsersService {
   }
 
   async changePassword(userId: string, dto: ChangePasswordDto) {
+    // 密码强度：8 位以上且同时含字母与数字
+    if (dto.newPassword.length < 8 || !/[a-zA-Z]/.test(dto.newPassword) || !/\d/.test(dto.newPassword)) {
+      throw new BadRequestException('密码至少 8 位，需同时包含字母和数字')
+    }
+
     const user = await this.usersRepository.findOne({ where: { id: userId } })
     if (!user) throw new ForbiddenException('用户不存在')
 
     const valid = await bcrypt.compare(dto.currentPassword, user.passwordHash)
     if (!valid) throw new ForbiddenException('当前密码错误')
 
-    // 只更新 password_hash 单列：避免并发修改昵称/头像时被整行回写覆盖
+    // 只更新 password_hash 单列：避免并发修改昵称/头像时被整行回写覆盖。
+    // 同时递增 tokenVersion，使其它设备上的旧 token 立即失效。
     const passwordHash = await bcrypt.hash(dto.newPassword, 10)
-    const res = await this.usersRepository.update({ id: userId }, { passwordHash })
+    const res = await this.usersRepository
+      .createQueryBuilder()
+      .update(User)
+      .set({ passwordHash, tokenVersion: () => 'token_version + 1' })
+      .where('id = :userId', { userId })
+      .execute()
     if (!res.affected) throw new ForbiddenException('用户不存在')
 
     return this.findOne(userId)

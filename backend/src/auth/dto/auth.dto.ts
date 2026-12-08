@@ -1,4 +1,8 @@
-import { IsEmail, IsString, MinLength, MaxLength, Matches } from 'class-validator'
+import { IsEmail, IsString, MinLength, MaxLength } from 'class-validator'
+
+/** 密码强度：至少 8 位，且必须同时包含字母和数字 */
+const PASSWORD_MIN = 8
+const PASSWORD_MSG = '密码至少 8 位，需同时包含字母和数字'
 
 export class RegisterDto {
   @IsString()
@@ -10,7 +14,7 @@ export class RegisterDto {
   email: string
 
   @IsString()
-  @MinLength(6, { message: '密码至少 6 个字符' })
+  @MinLength(PASSWORD_MIN, { message: '密码至少 8 个字符' })
   @MaxLength(100, { message: '密码最多 100 个字符' })
   password: string
 }
@@ -34,8 +38,10 @@ export class ResetPasswordDto {
   @IsString()
   token: string
 
+  // 重置密码同样要求强度，避免绕过注册时的限制
   @IsString()
-  @MinLength(6)
+  @MinLength(PASSWORD_MIN, { message: PASSWORD_MSG })
+  @MaxLength(100)
   password: string
 }
 
@@ -44,6 +50,7 @@ export class ChangePasswordDto {
   currentPassword: string
 
   @IsString()
-  @MinLength(6)
+  @MinLength(PASSWORD_MIN, { message: PASSWORD_MSG })
+  @MaxLength(100)
   newPassword: string
 }

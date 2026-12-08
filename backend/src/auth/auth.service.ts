@@ -23,7 +23,8 @@ export class AuthService {
       ],
     })
     if (user && await bcrypt.compare(password, user.passwordHash)) {  // 自动进行password的hash值转换并和后对面的hash值进行比较
-      const { passwordHash: _, ...result } = user as any
+      // tokenVersion 必须保留：签发 JWT 时需要写入 ver，否则守卫比对失败
+      const { passwordHash: _, resetToken, resetTokenExpires, ...result } = user as any
       return result
     }
     return null
@@ -57,6 +58,7 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto) {
+    this.assertPasswordStrength(dto.password)
     // 前置查询只负责给友好提示；真正的唯一性由 users.username / users.email 的唯一索引保证。
     // 并发注册同一用户名时，两个请求都可能查不到，但后插入者会被索引拦下 → 映射为 409。
     const existing = await this.usersRepository.findOne({
@@ -80,13 +82,13 @@ export class AuthService {
       }
       throw err
     }
-    const { passwordHash: _, ...result } = saved as any
+    const { passwordHash: _, resetToken, resetTokenExpires, ...result } = saved as any
     // 注册后直接签发 token，与 login 返回结构一致（前端注册即自动登录）
     const accessToken = this.jwtService.sign({
       sub: result.id,
       username: result.username,
       role: result.role,
-      ver: 0,
+      ver: result.tokenVersion ?? 0,
     })
     return {
       access_token: accessToken,
@@ -106,17 +108,27 @@ export class AuthService {
     const user = await this.usersRepository.findOne({ where: { email: dto.email } })
     if (!user) return { message: '如果邮箱存在，重置链接已发送' }
 
+    // 24 小时太长，缩短到 30 分钟
     const token = randomUUID()
     user.resetToken = token
-    user.resetTokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000)
+    user.resetTokenExpires = new Date(Date.now() + 30 * 60 * 1000)
     await this.usersRepository.save(user)
 
-    // TODO: 实际项目中应发送邮件，这里返回 token 供前端测试
-    console.log(`🔑 Password reset token for ${user.email}: ${token}`)
-    return { message: '重置链接已发送（查看后端日志获取 token）', token }
+    // token 只写入服务端日志，绝不返回给请求方。
+    // 若在响应中返回，任何知道邮箱的人都能直接改密码，等同于越权。
+    console.log(`[auth] 密码重置 token（邮箱 ${user.email}）：${token}`)
+    return { message: '如果该邮箱已注册，重置链接已发送，请查看服务端日志' }
+  }
+
+  /** 密码强度：8 位以上且同时含字母与数字 */
+  private assertPasswordStrength(password: string) {
+    if (password.length < 8 || !/[a-zA-Z]/.test(password) || !/\d/.test(password)) {
+      throw new BadRequestException('密码至少 8 位，需同时包含字母和数字')
+    }
   }
 
   async resetPassword(dto: ResetPasswordDto) {
+    this.assertPasswordStrength(dto.password)
     const user = await this.usersRepository.findOne({
       where: { resetToken: dto.token },
     })
@@ -139,15 +151,22 @@ export class AuthService {
   }
 
   async changePassword(userId: string, dto: ChangePasswordDto) {
+    this.assertPasswordStrength(dto.newPassword)
     const user = await this.usersRepository.findOne({ where: { id: userId } })
     if (!user) throw new UnauthorizedException('用户不存在')
 
     const valid = await bcrypt.compare(dto.currentPassword, user.passwordHash)
     if (!valid) throw new BadRequestException('当前密码错误')
 
-    // 只更新 password_hash 单列，避免整行 save 覆盖并发修改的昵称/头像
+    // 只更新 password_hash 单列，避免整行 save 覆盖并发修改的昵称/头像。
+    // 同时递增 tokenVersion，使其它设备上的旧 token 立即失效。
     const passwordHash = await bcrypt.hash(dto.newPassword, 10)
-    await this.usersRepository.update({ id: userId }, { passwordHash })
-    return { message: '密码已更新' }
+    await this.usersRepository
+      .createQueryBuilder()
+      .update(User)
+      .set({ passwordHash, tokenVersion: () => 'token_version + 1' })
+      .where('id = :userId', { userId })
+      .execute()
+    return { message: '密码已更新，请重新登录' }
   }
 }

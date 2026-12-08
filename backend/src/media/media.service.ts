@@ -18,6 +18,7 @@ import { Media } from '@media/entities/media.entity'
 import { Album } from '@albums/entities/album.entity'
 import { Note } from '@notes/entities/note.entity'
 import { QueryMediaDto } from '@media/dto/query-media.dto'
+import { ConcurrencyLimit } from '@common/security/concurrency-limit'
 import {
   ScopeUser,
   applyVisibility,
@@ -47,6 +48,8 @@ function toStr(v: string | number) {
 @Injectable()
 export class MediaService {
   private readonly logger = new Logger(MediaService.name)
+  /** 上传并发限制：同时处理 2 个，最多排队 20 个 */
+  private readonly uploadLimit = new ConcurrencyLimit(2, 20)
 
   constructor(
     @InjectRepository(Media)
@@ -57,6 +60,12 @@ export class MediaService {
   }
 
   async upload(file: Express.Multer.File, user: ScopeUser) {
+    // sharp/ffmpeg 是 CPU 密集操作，并发过高会阻塞事件循环。
+    // 限制同时处理的数量，超出的排队，队列满则返回 429。
+    return this.uploadLimit.run(() => this.doUpload(file, user))
+  }
+
+  private async doUpload(file: Express.Multer.File, user: ScopeUser) {
     const uploadedBy = user.sub
     const video = isVideo(file.mimetype)
 

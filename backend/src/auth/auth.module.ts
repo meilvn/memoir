@@ -6,6 +6,7 @@ import { JwtConfigModule } from './jwt-config.module'
 import { PassportModule } from '@nestjs/passport'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { User } from '@users/entities/user.entity'
+import { LoginThrottleService } from '@common/security/login-throttle.service'
 
 @Module({
   imports: [
@@ -14,7 +15,7 @@ import { User } from '@users/entities/user.entity'
     JwtConfigModule,
     PassportModule,
   ],
-  providers: [AuthService],
+  providers: [AuthService, LoginThrottleService],
   controllers: [AuthController],
   exports: [AuthService],
 })
