@@ -14,6 +14,7 @@
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
     "seed": "node seed-media.js",
+    "seed:admin": "node seed-admin.js",
     "migration:build": "tsc -p tsconfig.datasource.json && tsc-alias -p tsconfig.datasource.json",
     "migration:generate": "npm run migration:build && typeorm migration:generate src/migrations/Migration -d dist-db/data-source.js",
     "migration:run": "npm run migration:build && typeorm migration:run -d dist-db/data-source.js",
