@@ -1,145 +1,165 @@
 <template>
   <div class="media-detail-page" v-if="media">
-    <div class="media-preview">
-      <img v-if="media.mediaType === 'PHOTO'" :src="mediaStore.getMediaUrl(media.originalPath)" :alt="media.filename" />
-      <video v-else :src="mediaStore.getMediaUrl(media.originalPath)" controls autoplay></video>
-    </div>
+    <div class="detail-layout">
+      <!-- 左：大图沉浸区（大屏分栏；窄屏回退堆叠） -->
+      <section class="detail-stage">
+        <img
+          v-if="media.mediaType === 'PHOTO'"
+          :src="mediaStore.getMediaUrl(media.originalPath)"
+          :alt="media.filename"
+          @click="openLightbox"
+        />
+        <video
+          v-else
+          :src="mediaStore.getMediaUrl(media.originalPath)"
+          controls
+          autoplay
+          @click="openLightbox"
+        ></video>
 
-    <div class="media-info">
-      <div class="info-header">
-        <div>
-          <p class="eyebrow">
-            <AppIcon :name="media.mediaType === 'VIDEO' ? 'film' : 'image'" :size="13" />
-            {{ media.mediaType === 'VIDEO' ? '视频' : '照片' }}
-          </p>
-          <h1 class="serif">{{ formatDate(media.takenAt) }}</h1>
-        </div>
-        <div class="info-side">
-          <span class="media-date">{{ media.filename }}</span>
-          <button class="btn btn-ghost download-btn" title="下载原图" @click="downloadMedia">
-            <AppIcon name="download" :size="15" />
-          </button>
-          <button class="btn btn-ghost copy-btn" title="复制链接" @click="copyLink">
-            <AppIcon name="copy" :size="15" />
-          </button>
-          <button class="btn btn-ghost danger" title="删除" @click="confirmDelete">
-            <AppIcon name="trash" :size="15" />
-          </button>
-          <FavoriteButton v-model="media.isFavorite" :media-id="media.id" variant="bar" />
-        </div>
-      </div>
+        <button class="stage-nav prev" :disabled="!hasPrev" title="上一张" @click="goPrev">‹</button>
+        <button class="stage-nav next" :disabled="!hasNext" title="下一张" @click="goNext">›</button>
 
-      <!-- EXIF 元数据 -->
-      <div v-if="exifFields.length" class="exif-section">
-        <h3 class="section-title">照片信息</h3>
-        <div class="exif-grid">
-          <div v-for="field in exifFields" :key="field.label" class="exif-item">
-            <span class="exif-label">{{ field.label }}</span>
-            <span class="exif-value">{{ field.value }}</span>
+        <div class="stage-footer">
+          <span class="stage-meta">{{ media.filename }}</span>
+          <button class="stage-zoom" title="点击放大" @click="openLightbox">⤢</button>
+        </div>
+      </section>
+
+      <!-- 右：信息固定栏 -->
+      <aside class="detail-panel">
+        <div class="info-header">
+          <div>
+            <p class="eyebrow">
+              <AppIcon :name="media.mediaType === 'VIDEO' ? 'film' : 'image'" :size="13" />
+              {{ media.mediaType === 'VIDEO' ? '视频' : '照片' }}
+            </p>
+            <h1 class="serif">{{ formatDate(media.takenAt) }}</h1>
+            <span class="media-date">{{ media.filename }}</span>
+          </div>
+          <div class="info-side">
+            <button class="btn btn-ghost download-btn" title="下载原图" @click="downloadMedia">
+              <AppIcon name="download" :size="15" />
+            </button>
+            <button class="btn btn-ghost copy-btn" title="复制链接" @click="copyLink">
+              <AppIcon name="copy" :size="15" />
+            </button>
+            <button class="btn btn-ghost danger" title="删除" @click="confirmDelete">
+              <AppIcon name="trash" :size="15" />
+            </button>
+            <FavoriteButton v-model="media.isFavorite" :media-id="media.id" variant="bar" />
           </div>
         </div>
-      </div>
 
-      <!-- 本地 AI 识别结果（图片不进远程 LLM） -->
-      <div class="ai-section">
-        <div class="ai-header">
-          <h3 class="section-title">AI 识别</h3>
-          <button
-            v-if="tagStatus === 'FAILED'"
-            class="btn btn-ghost"
-            :disabled="retagging"
-            @click="retryTag"
-          >
-            {{ retagging ? '提交中…' : '重试识别' }}
-          </button>
-        </div>
-
-        <p v-if="tagStatus === 'PENDING'" class="ai-hint">正在本地识别中…</p>
-        <p v-else-if="tagStatus === 'FAILED'" class="ai-hint">识别失败，可点击重试。</p>
-
-        <template v-else-if="tagStatus === 'DONE'">
-          <div v-if="media.aiTags?.length" class="ai-tags">
-            <span v-for="t in media.aiTags" :key="t" class="ai-tag">{{ t }}</span>
-          </div>
-          <div v-if="aiFields.length" class="exif-grid">
-            <div v-for="f in aiFields" :key="f.label" class="exif-item">
-              <span class="exif-label">{{ f.label }}</span>
-              <span class="exif-value">{{ f.value }}</span>
-            </div>
-          </div>
-          <p v-if="!media.aiTags?.length && !aiFields.length" class="ai-hint">未提取到有效信息。</p>
-        </template>
-      </div>
-
-      <div class="note-section">
-        <div class="note-header">
-          <h3>回忆备注</h3>
-          <button v-if="!editingNote" class="btn btn-secondary" @click="editingNote = true">
-            <AppIcon name="edit" :size="14" />
-            添加备注
-          </button>
-          <button v-else class="btn btn-ghost" @click="editingNote = false">取消</button>
-        </div>
-
-        <div v-if="editingNote" class="note-editor">
-          <textarea v-model="noteContent" placeholder="写下你的感想..." rows="4"></textarea>
-
-          <!-- 标签输入：回车/逗号添加，点 × 移除 -->
-          <div class="tag-editor">
-            <span v-for="(t, i) in noteTags" :key="t" class="tag-pill">
-              #{{ t }}
-              <button class="tag-pill-x" @click="noteTags.splice(i, 1)">×</button>
-            </span>
-            <input
-              v-model="tagInput"
-              class="tag-input"
-              placeholder="添加标签后回车（如：春节、旅行）"
-              @keydown.enter.prevent="addTag"
-              @keydown.189.prevent="addTag"
-              @keydown.,.prevent="addTag"
-              @blur="addTag"
-            />
-          </div>
-
-          <div class="note-meta">
-            <div class="mood-selector">
-              <span v-for="mood in moods" :key="mood" class="mood-option" :class="{ selected: selectedMood === mood }" @click="selectedMood = mood">
-                {{ mood }}
-              </span>
-            </div>
-            <button class="btn btn-primary" @click="saveNote" :disabled="saving">
-              {{ saving ? '保存中...' : '保存' }}
+        <!-- 本地 AI 识别结果（图片不进远程 LLM） -->
+        <div class="ai-section">
+          <div class="ai-header">
+            <h3 class="section-title">AI 识别</h3>
+            <button
+              v-if="tagStatus === 'FAILED'"
+              class="btn btn-ghost"
+              :disabled="retagging"
+              @click="retryTag"
+            >
+              {{ retagging ? '提交中…' : '重试识别' }}
             </button>
           </div>
+
+          <p v-if="tagStatus === 'PENDING'" class="ai-hint">正在本地识别中…</p>
+          <p v-else-if="tagStatus === 'FAILED'" class="ai-hint">识别失败，可点击重试。</p>
+
+          <template v-else-if="tagStatus === 'DONE'">
+            <div v-if="media.aiTags?.length" class="ai-tags">
+              <span v-for="t in media.aiTags" :key="t" class="ai-tag">{{ t }}</span>
+            </div>
+            <div v-if="aiFields.length" class="ai-grid">
+              <div v-for="f in aiFields" :key="f.label" class="ai-item">
+                <span class="ai-label">{{ f.label }}</span>
+                <span class="ai-value">{{ f.value }}</span>
+              </div>
+            </div>
+            <p v-if="!media.aiTags?.length && !aiFields.length" class="ai-hint">未提取到有效信息。</p>
+          </template>
         </div>
 
-        <div v-else-if="note" class="note-display">
-          <p class="note-content">{{ note.content }}</p>
-          <div class="note-tags" v-if="note.mood || note.tags?.length">
-            <span v-if="note.mood" class="mood-tag">{{ note.mood }}</span>
-            <span v-for="tag in note.tags" :key="tag" class="custom-tag">
-              <AppIcon name="tag" :size="11" />{{ tag }}
-            </span>
+        <div class="note-section">
+          <div class="note-header">
+            <h3>回忆备注</h3>
+            <button v-if="!editingNote" class="btn btn-secondary" @click="editingNote = true">
+              <AppIcon name="edit" :size="14" />
+              添加备注
+            </button>
+            <button v-else class="btn btn-ghost" @click="editingNote = false">取消</button>
           </div>
-          <div v-if="note.extraMedias?.length" class="story-extras">
-            <p class="story-extras-title">同故事照片（共 {{ note.extraMedias.length + 1 }} 张）</p>
-            <div class="story-extras-grid">
-              <button
-                v-for="m in note.extraMedias"
-                :key="m.id"
-                class="story-extra"
-                @click="goMedia(m.id)"
-              >
-                <img :src="mediaStore.getMediaUrl(m.thumbnailPath)" :alt="m.filename" />
+
+          <div v-if="editingNote" class="note-editor">
+            <textarea v-model="noteContent" placeholder="写下你的感想..." rows="4"></textarea>
+
+            <!-- 标签输入：回车/逗号添加，点 × 移除 -->
+            <div class="tag-editor">
+              <span v-for="(t, i) in noteTags" :key="t" class="tag-pill">
+                #{{ t }}
+                <button class="tag-pill-x" @click="noteTags.splice(i, 1)">×</button>
+              </span>
+              <input
+                v-model="tagInput"
+                class="tag-input"
+                placeholder="添加标签后回车（如：春节、旅行）"
+                @keydown.enter.prevent="addTag"
+                @keydown.189.prevent="addTag"
+                @keydown.,.prevent="addTag"
+                @blur="addTag"
+              />
+            </div>
+
+            <div class="note-meta">
+              <div class="mood-selector">
+                <span v-for="mood in moods" :key="mood" class="mood-option" :class="{ selected: selectedMood === mood }" @click="selectedMood = mood">
+                  {{ mood }}
+                </span>
+              </div>
+              <button class="btn btn-primary" @click="saveNote" :disabled="saving">
+                {{ saving ? '保存中...' : '保存' }}
               </button>
             </div>
           </div>
+
+          <div v-else-if="note" class="note-display">
+            <p class="note-content">{{ note.content }}</p>
+            <div class="note-tags" v-if="note.mood || note.tags?.length">
+              <span v-if="note.mood" class="mood-tag">{{ note.mood }}</span>
+              <span v-for="tag in note.tags" :key="tag" class="custom-tag">
+                <AppIcon name="tag" :size="11" />{{ tag }}
+              </span>
+            </div>
+            <div v-if="note.extraMedias?.length" class="story-extras">
+              <p class="story-extras-title">同故事照片（共 {{ note.extraMedias.length + 1 }} 张）</p>
+              <div class="story-extras-grid">
+                <button
+                  v-for="m in note.extraMedias"
+                  :key="m.id"
+                  class="story-extra"
+                  @click="goMedia(m.id)"
+                >
+                  <img :src="mediaStore.getMediaUrl(m.thumbnailPath)" :alt="m.filename" />
+                </button>
+              </div>
+            </div>
+          </div>
+          <div v-else class="no-note">
+            <p>还没有备注，点击上方按钮添加吧~</p>
+          </div>
         </div>
-        <div v-else class="no-note">
-          <p>还没有备注，点击上方按钮添加吧~</p>
-        </div>
-      </div>
+      </aside>
     </div>
+
+    <Lightbox
+      v-model="lightboxOpen"
+      v-model:index="lightboxIndex"
+      :items="lightboxItems"
+      @close="lightboxOpen = false"
+      @favorite-change="onFavChange"
+    />
 
     <ConfirmDialog v-model="deleteOpen" @confirm="executeDelete" />
   </div>
@@ -154,6 +174,7 @@ import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import Lightbox from '@/components/Lightbox.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -169,21 +190,10 @@ const noteTags = ref([])
 const tagInput = ref('')
 const saving = ref(false)
 const deleteOpen = ref(false)
+const lightboxOpen = ref(false)
+const lightboxIndex = ref(0)
 
 const moods = ['😊', '😂', '❤️', '🤔', '😮', '🎉']
-
-const exifFields = computed(() => {
-  if (!media.value?.exifData) return []
-  const exif = media.value.exifData
-  const fields = []
-  if (exif.Make || exif.Model) fields.push({ label: '相机', value: `${exif.Make || ''} ${exif.Model || ''}`.trim() })
-  if (exif.FocalLength) fields.push({ label: '焦距', value: `${exif.FocalLength} mm` })
-  if (exif.FNumber) fields.push({ label: '光圈', value: `f/${exif.FNumber}` })
-  if (exif.ExposureTime) fields.push({ label: '快门', value: exif.ExposureTime < 1 ? `1/${Math.round(1 / exif.ExposureTime)}s` : `${exif.ExposureTime}s` })
-  if (exif.ISO) fields.push({ label: 'ISO', value: exif.ISO })
-  if (exif.LensModel) fields.push({ label: '镜头', value: exif.LensModel })
-  return fields
-})
 
 // 场景分类 / 情绪：兼容 pyimgtag 英文枚举与 Ollama 中文输出
 const CAT_LABELS = {
@@ -290,6 +300,33 @@ function goMedia(id) {
   router.push(`/media/${id}`)
 }
 
+// 灯箱列表：复用画廊已加载列表（可左右浏览）；直接进详情时退化为单张
+const lightboxItems = computed(() => {
+  const list = mediaStore.items
+  if (media.value && list.some((m) => m.id === media.value.id)) return list
+  return media.value ? [media.value] : []
+})
+const currentIndex = computed(() => lightboxItems.value.findIndex((m) => m.id === media.value?.id))
+const hasPrev = computed(() => currentIndex.value > 0)
+const hasNext = computed(() => currentIndex.value >= 0 && currentIndex.value < lightboxItems.value.length - 1)
+
+function openLightbox() {
+  lightboxIndex.value = Math.max(0, currentIndex.value)
+  lightboxOpen.value = true
+}
+
+function goPrev() {
+  if (hasPrev.value) router.push(`/media/${lightboxItems.value[currentIndex.value - 1].id}`)
+}
+
+function goNext() {
+  if (hasNext.value) router.push(`/media/${lightboxItems.value[currentIndex.value + 1].id}`)
+}
+
+function onFavChange({ isFavorite }) {
+  if (media.value) media.value.isFavorite = isFavorite
+}
+
 function formatDate(dateStr) {
   if (!dateStr) return ''
   const d = new Date(dateStr)
@@ -341,27 +378,99 @@ async function executeDelete() {
   padding: 0 0 $space-8;
 }
 
-.media-preview {
+.detail-layout {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  gap: $space-5;
+  align-items: start;
+}
+
+/* 左：大图沉浸区 */
+.detail-stage {
+  position: relative;
   border-radius: $radius-lg;
   overflow: hidden;
-  box-shadow: $shadow-lg;
-  margin-bottom: $space-5;
   background: #181512;
+  box-shadow: $shadow-lg;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 420px;
 
   img, video {
     width: 100%;
-    max-height: 62vh;
+    max-height: 72vh;
     object-fit: contain;
     display: block;
   }
 }
 
-.media-info {
+.stage-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-size: 22px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 2;
+
+  &:disabled { opacity: 0.3; cursor: default; }
+  &.prev { left: 18px; }
+  &.next { right: 18px; }
+}
+
+.stage-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-3;
+  padding: $space-4 $space-5;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+  color: #fff;
+}
+
+.stage-meta {
+  font-size: $text-xs;
+  opacity: 0.9;
+  word-break: break-all;
+}
+
+.stage-zoom {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(0, 0, 0, 0.3);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* 右：信息固定栏 */
+.detail-panel {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: $radius-lg;
   padding: $space-5;
   box-shadow: $shadow-sm;
+  display: flex;
+  flex-direction: column;
+  gap: $space-5;
+  max-height: 72vh;
+  overflow-y: auto;
 }
 
 .info-header {
@@ -369,9 +478,6 @@ async function executeDelete() {
   justify-content: space-between;
   align-items: flex-start;
   gap: $space-4;
-  margin-bottom: $space-5;
-  padding-bottom: $space-4;
-  border-bottom: 1px solid var(--border);
 
   h1 {
     font-size: $text-2xl;
@@ -379,6 +485,8 @@ async function executeDelete() {
   }
 
   .media-date {
+    display: block;
+    margin-top: 4px;
     color: var(--text-muted);
     font-size: $text-xs;
     letter-spacing: 0.04em;
@@ -431,50 +539,8 @@ async function executeDelete() {
   margin-bottom: $space-2;
 }
 
-/* ===== EXIF 元数据 ===== */
-.exif-section {
-  padding: $space-4 $space-5;
-  border-top: 1px solid var(--border);
-
-  .section-title {
-    font-size: $text-sm;
-    font-weight: 600;
-    color: var(--text-secondary);
-    margin-bottom: $space-3;
-    letter-spacing: 0.04em;
-  }
-}
-
-.exif-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: $space-3;
-}
-
-.exif-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.exif-label {
-  font-size: $text-xs;
-  color: var(--text-muted);
-  letter-spacing: 0.04em;
-}
-
-.exif-value {
-  font-size: $text-sm;
-  color: var(--text-primary);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
 /* ===== AI 识别区块 ===== */
 .ai-section {
-  padding: $space-4 $space-5;
-  border-top: 1px solid var(--border);
-
   .ai-header {
     display: flex;
     justify-content: space-between;
@@ -504,6 +570,31 @@ async function executeDelete() {
     color: var(--primary);
     border-radius: $radius-full;
     font-size: $text-xs;
+  }
+
+  .ai-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: $space-3;
+  }
+
+  .ai-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .ai-label {
+    font-size: $text-xs;
+    color: var(--text-muted);
+    letter-spacing: 0.04em;
+  }
+
+  .ai-value {
+    font-size: $text-sm;
+    color: var(--text-primary);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
   }
 
   .ai-hint {
@@ -705,14 +796,27 @@ async function executeDelete() {
   }
 }
 
+/* ===== 平板及以下：回退上下堆叠 ===== */
+@media (max-width: 1024px) {
+  .detail-layout {
+    grid-template-columns: 1fr;
+    gap: $space-4;
+  }
+
+  .detail-panel {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
 /* ===== 移动端适配 ===== */
 @media (max-width: 640px) {
   .media-detail-page {
     padding: $space-4 $space-3 $space-6;
   }
 
-  .media-preview {
-    margin-bottom: $space-4;
+  .detail-stage {
+    min-height: 260px;
     border-radius: $radius-md;
 
     img,
@@ -721,7 +825,7 @@ async function executeDelete() {
     }
   }
 
-  .media-info {
+  .detail-panel {
     padding: $space-4;
   }
 
@@ -738,10 +842,6 @@ async function executeDelete() {
   .info-side {
     flex-wrap: wrap;
     gap: $space-2;
-  }
-
-  .exif-section {
-    padding: $space-3 $space-4;
   }
 
   .note-meta {
