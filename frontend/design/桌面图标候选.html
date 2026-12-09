@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>家庭回忆录 · 桌面图标候选（第三批）</title>
+<style>
+  :root{
+    --primary:#C96F4A; --primary-dark:#A85635; --primary-light:#E09B7D;
+    --paper:#FAF7F2; --warm:#F8F5F0; --ink:#1A1A1A; --muted:#6B665F;
+    --line:#E5DDD2; --card:#FFFFFF; --dark:#24201C;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+    background:var(--warm); color:var(--ink); padding:32px 24px;
+  }
+  .wrap{max-width:1080px;margin:0 auto}
+  header h1{font-size:24px;font-weight:700;letter-spacing:.5px}
+  header p{margin-top:8px;color:var(--muted);font-size:14px;line-height:1.7}
+  .swatches{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+  .sw{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+  .sw i{width:22px;height:22px;border-radius:7px;border:1px solid var(--line);display:inline-block}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;margin-top:28px}
+  @media(max-width:760px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:0 6px 20px rgba(168,86,53,.08)}
+  .card h2{font-size:16px;font-weight:700}
+  .card .concept{margin-top:6px;font-size:13px;color:var(--muted);line-height:1.6}
+  .hero{display:flex;justify-content:center;padding:18px 0 10px}
+  .hero svg{width:208px;height:208px;display:block}
+  .sizes{display:flex;align-items:flex-end;justify-content:center;gap:18px;margin-top:14px;padding-top:16px;border-top:1px dashed var(--line)}
+  .sizes figure{display:flex;flex-direction:column;align-items:center;gap:6px}
+  .sizes svg{display:block}
+  .sizes figcaption{font-size:11px;color:var(--muted)}
+  .ondark{margin-top:16px;background:var(--dark);border-radius:14px;padding:16px;display:flex;justify-content:center;align-items:center}
+  .ondark svg{width:64px;height:64px;display:block}
+  .tag{display:inline-block;margin-top:12px;font-size:11px;color:var(--primary-dark);background:rgba(201,111,74,.1);border-radius:8px;padding:4px 10px}
+  footer{margin-top:28px;font-size:12px;color:var(--muted);line-height:1.8;border-top:1px solid var(--line);padding-top:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>家庭回忆录 · 桌面图标候选（第三批）</h1>
+    <p>参考当下主流家庭相册 / 回忆类产品的图标语言：浅色 squircle 底板、居中大块面符号，分别取折纸几何、扇叶花瓣、叠放相纸、房子家人四类母题；沿用陶土暖色系。选定方向后再切多尺寸 PNG / ICO。</p>
+    <div class="swatches">
+      <span class="sw"><i style="background:#C96F4A"></i>主色 #C96F4A</span>
+      <span class="sw"><i style="background:#A85635"></i>深陶土 #A85635</span>
+      <span class="sw"><i style="background:#E09B7D"></i>浅陶土 #E09B7D</span>
+      <span class="sw"><i style="background:#FAF7F2"></i>米白 #FAF7F2</span>
+      <span class="sw"><i style="background:#1A1A1A"></i>墨色 #1A1A1A</span>
+    </div>
+  </header>
+
+  <div class="grid" id="grid"></div>
+
+  <footer>
+    说明：四套均为矢量初稿，未做最终圆角光学修正与小尺寸细节收敛。选定方向后，再导出 16/24/32/48/64/128/256/512 多尺寸 PNG，并打包成 Windows `.ico`（含多分辨率）供 Electron 应用与安装包使用。
+  </footer>
+</div>
+
+<script>
+const designs = [
+  {
+    id:'H', name:'折纸屋檐', tag:'几何拼接 · 明快现代',
+    concept:'参考主流家庭相册的折线符号：几块暖色折面拼成屋檐与山峦，像相册一页页折起，几何、利落、识别度高。',
+    svg:`
+      <svg viewBox="0 0 512 512" role="img" aria-label="折纸屋檐图标">
+        <rect width="512" height="512" rx="112" fill="#FAF7F2"/>
+        <path d="M110 300 L110 220 L180 170 L180 300 Z" fill="#E09B7D"/>
+        <path d="M180 170 L256 230 L256 300 L180 300 Z" fill="#C96F4A"/>
+        <path d="M256 230 L332 170 L332 300 L256 300 Z" fill="#A85635"/>
+        <path d="M332 170 L402 220 L402 300 L332 300 Z" fill="#E09B7D"/>
+      </svg>`
+  },
+  {
+    id:'I', name:'四叶回忆', tag:'花瓣汇聚 · 温暖收拢',
+    concept:'四片花瓣根部收窄、端部圆润，在中心汇合成一朵花；四色分层、团块紧凑，像一家人的记忆收拢到一处，小尺寸仍清晰成团。',
+    svg:`
+      <svg viewBox="0 0 512 512" role="img" aria-label="四叶回忆图标">
+        <defs><linearGradient id="Ig" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#E09B7D"/><stop offset="1" stop-color="#C96F4A"/>
+        </linearGradient></defs>
+        <rect width="512" height="512" rx="112" fill="url(#Ig)"/>
+        <path d="M256 256 C208 240 188 188 256 124 C324 188 304 240 256 256 Z" fill="#FAF7F2"/>
+        <g transform="rotate(90 256 256)"><path d="M256 256 C208 240 188 188 256 124 C324 188 304 240 256 256 Z" fill="#FFFFFF"/></g>
+        <g transform="rotate(180 256 256)"><path d="M256 256 C208 240 188 188 256 124 C324 188 304 240 256 256 Z" fill="#E09B7D"/></g>
+        <g transform="rotate(270 256 256)"><path d="M256 256 C208 240 188 188 256 124 C324 188 304 240 256 256 Z" fill="#A85635"/></g>
+        <circle cx="256" cy="256" r="18" fill="#FAF7F2"/>
+      </svg>`
+  },
+  {
+    id:'J', name:'叠放相片', tag:'相纸堆叠 · 相册本义',
+    concept:'两张错开的拍立得相纸，一张露出一角，一张印着留白山景；直接回到“相册”本义，朴素亲切。',
+    svg:`
+      <svg viewBox="0 0 512 512" role="img" aria-label="叠放相片图标">
+        <rect width="512" height="512" rx="112" fill="#FAF7F2"/>
+        <g transform="rotate(-7 256 256)">
+          <rect x="150" y="132" width="212" height="252" rx="22" fill="#E09B7D"/>
+        </g>
+        <g transform="rotate(5 256 256)">
+          <rect x="158" y="152" width="212" height="252" rx="22" fill="#FFFFFF"/>
+          <rect x="184" y="178" width="160" height="150" rx="16" fill="#C96F4A"/>
+          <path d="M196 300 L236 256 L270 290 L300 262 L332 300 Z" fill="#FAF7F2" opacity=".9"/>
+          <circle cx="300" cy="216" r="20" fill="#E09B7D"/>
+        </g>
+      </svg>`
+  },
+  {
+    id:'K', name:'房子与家人', tag:'家+剪影 · 经典家庭',
+    concept:'经典家庭相册符号：一座白房子，底部探出一大一小两个家人剪影；直白温暖，长辈也一眼能看懂。',
+    svg:`
+      <svg viewBox="0 0 512 512" role="img" aria-label="房子与家人图标">
+        <defs><linearGradient id="Kg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#C96F4A"/><stop offset="1" stop-color="#A85635"/>
+        </linearGradient></defs>
+        <rect width="512" height="512" rx="112" fill="url(#Kg)"/>
+        <path d="M128 252 L256 152 L384 252 Z" fill="#FAF7F2"/>
+        <rect x="160" y="252" width="192" height="116" rx="14" fill="#FAF7F2"/>
+        <circle cx="214" cy="350" r="34" fill="#C96F4A"/>
+        <circle cx="302" cy="364" r="26" fill="#C96F4A"/>
+      </svg>`
+  }
+];
+
+const grid = document.getElementById('grid');
+const sizeSet = [64, 40, 24];
+grid.innerHTML = designs.map(d => `
+  <section class="card">
+    <h2>${d.id} · ${d.name}</h2>
+    <p class="concept">${d.concept}</p>
+    <div class="hero">${d.svg}</div>
+    <div class="sizes">
+      ${sizeSet.map(s => `
+        <figure>${d.svg.replace('<svg viewBox="0 0 512 512"', `<svg width="${s}" height="${s}" viewBox="0 0 512 512"`) }<figcaption>${s}</figcaption></figure>
+      `).join('')}
+    </div>
+    <div class="ondark">${d.svg.replace('<svg viewBox="0 0 512 512"', '<svg width="64" height="64" viewBox="0 0 512 512"')}</div>
+    <span class="tag">${d.tag}</span>
+  </section>
+`).join('');
+</script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+{
+  "name": "memoir-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "家庭回忆录桌面端（Electron 壳，复用现有 Vue 前端与 NestJS 后端）",
+  "main": "electron/main.js",
+  "scripts": {
+    "dev": "electron .",
+    "build:fe": "npm --prefix frontend run build",
+    "build:be": "npm --prefix backend run build",
+    "dist": "npm run build:fe && npm run build:be && electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.memoir.desktop",
+    "productName": "家庭回忆录",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "backend/dist",
+        "to": "backend/dist"
+      },
+      {
+        "from": "backend/node_modules",
+        "to": "backend/node_modules"
+      },
+      {
+        "from": "frontend/dist",
+        "to": "frontend/dist"
+      }
+    ],
+    "asarUnpack": [
+      "backend/node_modules/better-sqlite3",
+      "backend/node_modules/sqlite3",
+      "backend/node_modules/sharp"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    }
+  },
+  "dependencies": {
+    "memoir-desktop": "file:"
+  }
+}

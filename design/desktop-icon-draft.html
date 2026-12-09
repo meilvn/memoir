@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>家庭回忆录 · Electron 桌面图标设计稿</title>
+<style>
+  :root {
+    --bg: #F5F0E9;
+    --surface: #FFFDF9;
+    --surface-2: #F0E8DD;
+    --ink: #1F1C18;
+    --sub: #575049;
+    --muted: #7C7369;
+    --line: #E4D9CB;
+    --primary: #C96F4A;
+    --primary-dark: #A85635;
+    --primary-light: #E09B7D;
+    --primary-soft: #F7E8DF;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    padding: 36px 28px 64px;
+    line-height: 1.65;
+  }
+  .page { max-width: 1240px; margin: 0 auto; }
+
+  /* 头部 */
+  .hero {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    padding: 28px 32px;
+    margin-bottom: 24px;
+  }
+  .eyebrow {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--primary-dark);
+    background: var(--primary-soft);
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 12px;
+  }
+  h1 {
+    font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: 0.02em;
+  }
+  .lead {
+    margin-top: 10px;
+    color: var(--sub);
+    font-size: 14.5px;
+    max-width: 900px;
+  }
+
+  .meta-grid {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 18px;
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px dashed var(--line);
+  }
+  @media (max-width: 900px) { .meta-grid { grid-template-columns: 1fr; } }
+
+  .box-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 10px;
+  }
+  .benchmarks {
+    display: grid;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--sub);
+  }
+  .benchmarks b { color: var(--ink); font-weight: 600; }
+
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  .swatch {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: #FAF6F0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 7px 11px;
+  }
+  .chip {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    flex-shrink: 0;
+  }
+  .swatch span { font-size: 12px; color: var(--sub); line-height: 1.3; }
+  .swatch strong { display: block; color: var(--ink); font-size: 12px; }
+
+  /* 方案卡片 */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+    margin-bottom: 24px;
+  }
+  @media (max-width: 1040px) { .cards { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    position: relative;
+  }
+  .card.featured {
+    border: 2px solid var(--primary);
+    box-shadow: 0 14px 36px rgba(168, 86, 53, 0.12);
+  }
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .card-title {
+    font-family: "Noto Serif SC", serif;
+    font-size: 19px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .card-sub {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .badge {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+    background: var(--surface-2);
+    color: var(--sub);
+  }
+  .card.featured .badge {
+    background: var(--primary);
+    color: #fff;
+  }
+
+  .desc {
+    font-size: 13px;
+    color: var(--sub);
+    min-height: 64px;
+  }
+
+  .stage {
+    background: radial-gradient(circle at 50% 42%, #FAF4EC 0%, #EFE5D8 100%);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: 26px 16px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+  .stage svg {
+    width: 196px;
+    height: 196px;
+    filter: drop-shadow(0 16px 24px rgba(105, 50, 26, 0.22));
+  }
+
+  /* 多尺寸检查 */
+  .sizes-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 14px;
+    background: #FAF6F0;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+  }
+  .sz {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .sz span {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: Consolas, monospace;
+  }
+
+  /* 浅/深背景对比 */
+  .themes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .theme-box {
+    border-radius: 14px;
+    padding: 14px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+  .theme-box.light { background: #EFE7DC; border: 1px solid #DFD3C3; }
+  .theme-box.dark { background: #221E1B; border: 1px solid #3A322C; }
+  .theme-box span { font-size: 11.5px; font-weight: 500; }
+  .theme-box.light span { color: #5F544B; }
+  .theme-box.dark span { color: #D4C5B9; }
+
+  .pros {
+    border-top: 1px dashed var(--line);
+    padding-top: 12px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .pros b { color: var(--sub); font-weight: 600; }
+
+  /* Windows 桌面 & 任务栏实景模拟 */
+  .context-section {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    padding: 24px 28px;
+  }
+  .context-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .context-head h2 {
+    font-family: "Noto Serif SC", serif;
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .context-head span { font-size: 12.5px; color: var(--muted); }
+
+  .os-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+  }
+  @media (max-width: 900px) { .os-grid { grid-template-columns: 1fr; } }
+
+  .os-mock {
+    border-radius: 18px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+  }
+  .desktop-area {
+    padding: 24px;
+    display: flex;
+    gap: 24px;
+    align-items: flex-start;
+  }
+  .os-mock.light .desktop-area {
+    background: linear-gradient(135deg, #F3E9DC 0%, #E7D5C2 100%);
+  }
+  .os-mock.dark .desktop-area {
+    background: linear-gradient(135deg, #2D2420 0%, #1C1715 100%);
+  }
+  .desk-shortcut {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    width: 82px;
+  }
+  .desk-shortcut svg {
+    width: 54px;
+    height: 54px;
+    filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.25));
+  }
+  .desk-shortcut span {
+    font-size: 11.5px;
+    text-align: center;
+    line-height: 1.25;
+  }
+  .os-mock.light .desk-shortcut span { color: #2B231E; }
+  .os-mock.dark .desk-shortcut span { color: #F5ECE4; text-shadow: 0 1px 3px rgba(0,0,0,0.6); }
+
+  .taskbar {
+    height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 0 16px;
+  }
+  .os-mock.light .taskbar {
+    background: rgba(255, 251, 246, 0.85);
+    border-top: 1px solid rgba(0, 0, 0, 0.08);
+  }
+  .os-mock.dark .taskbar {
+    background: rgba(28, 24, 22, 0.92);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .tb-pill {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .tb-pill.active {
+    background: rgba(201, 111, 74, 0.16);
+  }
+  .tb-pill.active::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    width: 14px;
+    height: 3px;
+    border-radius: 99px;
+    background: var(--primary);
+  }
+  .tb-dummy {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    opacity: 0.45;
+  }
+  .os-mock.light .tb-dummy { background: #8E8379; }
+  .os-mock.dark .tb-dummy { background: #9C9187; }
+</style>
+</head>
+<body>
+
+<!-- ==================== 共享 SVG 符号定义 ==================== -->
+<svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
+  <defs>
+    <!-- 通用红陶釉面渐变 -->
+    <linearGradient id="terracottaBg" x1="64" y1="36" x2="448" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E28B66" />
+      <stop offset="50%" stop-color="#C96F4A" />
+      <stop offset="100%" stop-color="#9E4D2E" />
+    </linearGradient>
+    <radialGradient id="terracottaGlow" cx="32%" cy="22%" r="65%">
+      <stop offset="0%" stop-color="#FFF2E6" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#FFF2E6" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- 方案 A 渐变与阴影 -->
+    <linearGradient id="paperBack" x1="120" y1="110" x2="380" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F5E5D5" />
+      <stop offset="100%" stop-color="#E5C8AF" />
+    </linearGradient>
+    <linearGradient id="paperFront" x1="130" y1="100" x2="390" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#FAF1E6" />
+    </linearGradient>
+    <linearGradient id="skyWarm" x1="256" y1="126" x2="256" y2="328" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE8D4" />
+      <stop offset="100%" stop-color="#F1B08A" />
+    </linearGradient>
+    <filter id="cardDrop" x="-15%" y="-15%" width="135%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#5B240E" flood-opacity="0.26" />
+    </filter>
+    <filter id="softDrop" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#5B240E" flood-opacity="0.22" />
+    </filter>
+
+    <!-- 方案 B 渐变 -->
+    <linearGradient id="warmCanvas" x1="60" y1="40" x2="452" y2="472" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FCF9F4" />
+      <stop offset="100%" stop-color="#EDE2D4" />
+    </linearGradient>
+    <linearGradient id="bookCover" x1="150" y1="88" x2="390" y2="418" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D77C56" />
+      <stop offset="55%" stop-color="#C96F4A" />
+      <stop offset="100%" stop-color="#A65332" />
+    </linearGradient>
+    <linearGradient id="bookSpine" x1="118" y1="88" x2="172" y2="418" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A45130" />
+      <stop offset="100%" stop-color="#833B20" />
+    </linearGradient>
+
+    <!-- ==================== 方案 A：归家相册 · 时光书页 ==================== -->
+    <g id="icon-a">
+      <!-- 陶土釉面底板 -->
+      <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#terracottaBg)" />
+      <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#terracottaGlow)" />
+      <rect x="22.5" y="22.5" width="467" height="467" rx="105.5" fill="none" stroke="#FFF4EA" stroke-opacity="0.26" stroke-width="3" />
+
+      <!-- 后层叠放旧相纸（向右上方探出一角，强化“相册叠藏”感） -->
+      <g transform="rotate(-9 256 256)" filter="url(#softDrop)">
+        <rect x="112" y="106" width="276" height="296" rx="30" fill="url(#paperBack)" />
+      </g>
+
+      <!-- 前层拍立得相纸 -->
+      <g transform="rotate(3 256 256)" filter="url(#cardDrop)">
+        <rect x="116" y="100" width="284" height="312" rx="32" fill="url(#paperFront)" />
+        <!-- 画框内景 -->
+        <rect x="140" y="124" width="236" height="206" rx="20" fill="url(#skyWarm)" />
+        <!-- 暖阳 -->
+        <circle cx="198" cy="182" r="28" fill="#FFF8EE" />
+        <!-- 远山层 -->
+        <path d="M140 278 Q192 238 242 268 T376 250 L376 330 L140 330 Z" fill="#E19978" />
+        <!-- 前景大地 + 归家小屋剪影（融合“每一张照片，都是回家的路”） -->
+        <path d="M140 298 Q208 282 260 302 L376 302 L376 310 Q376 330 356 330 L160 330 Q140 330 140 310 Z" fill="#B25937" />
+        <!-- 小屋屋身与三角屋檐 -->
+        <path d="M236 276 L296 226 L356 276 L342 276 L342 322 L250 322 L250 276 Z" fill="#9A4627" />
+        <!-- 暖灯小窗（强化家的温度） -->
+        <rect x="284" y="274" width="24" height="26" rx="5" fill="#FFF7EC" />
+
+        <!-- 拍立得下白边：极简陶土心形火漆印 + 故事短线 -->
+        <rect x="146" y="358" width="112" height="14" rx="7" fill="#E8D8C8" />
+        <rect x="146" y="380" width="70" height="10" rx="5" fill="#F0E4D7" />
+        <!-- 珍藏红心印记 -->
+        <path d="M356 355 c-6 -6 -16 -6 -22 0 l-3 3 l-3 -3 c-6 -6 -16 -6 -22 0 c-6 6 -6 16 0 22 l25 24 l25 -24 c6 -6 6 -16 0 -22 z" fill="#C96F4A" />
+      </g>
+    </g>
+
+    <!-- ==================== 方案 B：精装回忆录 · 档案手账 ==================== -->
+    <g id="icon-b">
+      <!-- 暖棉纸底板（适合深色桌面与多文件辨识） -->
+      <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#warmCanvas)" />
+      <rect x="22" y="22" width="468" height="468" rx="106" fill="none" stroke="#DFD0BE" stroke-width="4" />
+
+      <!-- 底部书页厚度与书签 -->
+      <g filter="url(#softDrop)">
+        <!-- 丝带书签 -->
+        <path d="M308 388 L354 388 L354 456 L331 440 L308 456 Z" fill="#9A482A" />
+        <!-- 书籍内页白边 -->
+        <rect x="128" y="94" width="272" height="332" rx="28" fill="#FFFDF9" stroke="#DFD0BE" stroke-width="4" />
+        <!-- 封面主体 -->
+        <rect x="116" y="80" width="278" height="328" rx="28" fill="url(#bookCover)" />
+        <!-- 左侧装订书脊 -->
+        <path d="M144 80 L176 80 L176 408 L144 408 C128 408 116 396 116 380 L116 108 C116 92 128 80 144 80 Z" fill="url(#bookSpine)" />
+        <line x1="176" y1="82" x2="176" y2="406" stroke="#FFF4EA" stroke-opacity="0.24" stroke-width="3" />
+        <!-- 装订压凹金属环 -->
+        <rect x="135" y="138" width="22" height="10" rx="5" fill="#F2D7C0" opacity="0.65" />
+        <rect x="135" y="340" width="22" height="10" rx="5" fill="#F2D7C0" opacity="0.65" />
+
+        <!-- 封面嵌入式相片窗 -->
+        <rect x="204" y="128" width="160" height="148" rx="22" fill="#FFFDF9" />
+        <rect x="216" y="140" width="136" height="124" rx="14" fill="url(#skyWarm)" />
+        <circle cx="256" cy="178" r="18" fill="#FFF7EC" />
+        <path d="M216 232 L254 198 L286 226 L312 204 L352 242 L352 264 L216 264 Z" fill="#C26440" />
+
+        <!-- 封面铭牌文字线 -->
+        <rect x="220" y="308" width="128" height="16" rx="8" fill="#FFF7EE" opacity="0.95" />
+        <rect x="242" y="338" width="84" height="12" rx="6" fill="#F4C7AE" opacity="0.85" />
+      </g>
+    </g>
+
+    <!-- ==================== 方案 C：四瓣暖窗 · 时光花印 ==================== -->
+    <g id="icon-c">
+      <!-- 陶土釉面底板 -->
+      <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#terracottaBg)" />
+      <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#terracottaGlow)" />
+      <rect x="22.5" y="22.5" width="467" height="467" rx="105.5" fill="none" stroke="#FFF4EA" stroke-opacity="0.26" stroke-width="3" />
+
+      <!-- 柔光底晕 -->
+      <circle cx="256" cy="256" r="144" fill="#FFF4E8" fill-opacity="0.1" />
+
+      <!-- 严格对称四瓣花窗（同一几何花瓣路径四向旋转，光学居中） -->
+      <g filter="url(#softDrop)">
+        <!-- 上瓣：象牙奶白 -->
+        <path d="M256 228 C222 192 214 134 256 96 C298 134 290 192 256 228 Z" fill="#FFF9F2" />
+        <!-- 右瓣：柔杏粉 -->
+        <path d="M284 256 C320 222 378 214 416 256 C378 298 320 290 284 256 Z" fill="#F6D5BE" />
+        <!-- 下瓣：暖浅陶 -->
+        <path d="M256 284 C290 320 298 378 256 416 C214 378 222 320 256 284 Z" fill="#E59C7A" />
+        <!-- 左瓣：深焙陶 -->
+        <path d="M228 256 C192 290 134 298 96 256 C134 214 192 222 228 256 Z" fill="#8C3E22" />
+      </g>
+
+      <!-- 中心圆润花蕊（家为圆心） -->
+      <circle cx="256" cy="256" r="26" fill="#FFF9F2" filter="url(#softDrop)" />
+      <circle cx="256" cy="256" r="11" fill="#C96F4A" />
+    </g>
+  </defs>
+</svg>
+
+<div class="page">
+  <section class="hero">
+    <span class="eyebrow">Electron 桌面端 · 图标视觉提案</span>
+    <h1>家庭回忆录（Family Memoir）桌面图标设计稿</h1>
+    <p class="lead">
+      围绕项目「<b>温暖档案馆 · 每一张照片，都是回家的路</b>」的核心主题与现有红陶土 / 暖棉纸视觉系统，对标桌面端相册与回忆录类标杆产品，先输出三套不同侧重的高精度矢量设计稿。确认方向后，将统一导出 <code>16 / 24 / 32 / 48 / 64 / 128 / 256 / 512px</code> 多分辨率并打包为 Windows <code>.ico</code> 与 <code>.png</code> 接入 Electron。
+    </p>
+
+    <div class="meta-grid">
+      <div>
+        <div class="box-title">同类产品设计语言对标</div>
+        <div class="benchmarks">
+          <div><b>• 日记 / 回忆录类（Day One · Journey · Bear）：</b>偏爱「纸页层叠 / 精装封面 / 丝带书签」，传递“时光沉淀与私密珍藏感”。</div>
+          <div><b>• 家庭相册类（Apple Photos · 亲宝宝 · 时光相册）：</b>采用高圆角 Squircle 徽章 + 温暖光影渐层，在 Windows 16–32px 任务栏/托盘下不依靠细碎线条，纯靠块面剪影即可识别。</div>
+          <div><b>• 本项目差异化记忆点：</b>融合现有的「<b>暖陶土 × 象牙棉纸</b>」品牌色、导航栏「家（Home）」意象与旧 Favicon 的「山景落日 × 珍藏之心」，让图标与应用 UI 气质完全一致。</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="box-title">沿用应用视觉色板（来自 _variables.scss）</div>
+        <div class="swatches">
+          <div class="swatch"><span class="chip" style="background:#C96F4A"></span><span><strong>主陶土</strong>#C96F4A</span></div>
+          <div class="swatch"><span class="chip" style="background:#A85635"></span><span><strong>深陶土</strong>#A85635</span></div>
+          <div class="swatch"><span class="chip" style="background:#E09B7D"></span><span><strong>浅陶土</strong>#E09B7D</span></div>
+          <div class="swatch"><span class="chip" style="background:#FFFDF9"></span><span><strong>象牙棉纸</strong>#FFFDF9</span></div>
+          <div class="swatch"><span class="chip" style="background:#221E1B"></span><span><strong>深墨棕</strong>#221E1B</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 三套方案对比 -->
+  <section class="cards">
+    <!-- 方案 A -->
+    <article class="card featured">
+      <div class="card-head">
+        <div>
+          <div class="card-title">方案 A · 归家相册</div>
+          <div class="card-sub">叠放拍立得 × 归家小屋 × 珍藏之心</div>
+        </div>
+        <span class="badge">主推方案</span>
+      </div>
+      <p class="desc">
+        两张微错叠的象牙棉纸相片置于红陶釉面徽章上，画框内融汇落日远山、温暖小屋檐影与亮灯小窗，右下角一枚红陶心形印章收尾。
+      </p>
+      <div class="stage">
+        <svg viewBox="0 0 512 512"><use href="#icon-a"/></svg>
+      </div>
+      <div class="sizes-row">
+        <div class="sz"><svg width="64" height="64" viewBox="0 0 512 512"><use href="#icon-a"/></svg><span>64px</span></div>
+        <div class="sz"><svg width="48" height="48" viewBox="0 0 512 512"><use href="#icon-a"/></svg><span>48px</span></div>
+        <div class="sz"><svg width="32" height="32" viewBox="0 0 512 512"><use href="#icon-a"/></svg><span>32px</span></div>
+        <div class="sz"><svg width="24" height="24" viewBox="0 0 512 512"><use href="#icon-a"/></svg><span>24px</span></div>
+        <div class="sz"><svg width="16" height="16" viewBox="0 0 512 512"><use href="#icon-a"/></svg><span>16px</span></div>
+      </div>
+      <div class="themes">
+        <div class="theme-box light"><svg width="44" height="44" viewBox="0 0 512 512"><use href="#icon-a"/></svg><span>浅色桌面</span></div>
+        <div class="theme-box dark"><svg width="44" height="44" viewBox="0 0 512 512"><use href="#icon-a"/></svg><span>深色桌面</span></div>
+      </div>
+      <div class="pros">
+        <b>推荐理由：</b>同时命中「家庭（归家小屋）+ 相册（叠放拍立得）+ 珍藏故事（心形印记）」，块面对比强，16–32px 任务栏依然干净锐利。
+      </div>
+    </article>
+
+    <!-- 方案 B -->
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">方案 B · 精装回忆录</div>
+          <div class="card-sub">精装书脊 × 嵌画相框 × 丝带书签</div>
+        </div>
+        <span class="badge">档案书卷风</span>
+      </div>
+      <p class="desc">
+        暖棉纸底板上陈列一本红陶精装手账相册：左侧带装订书脊与压纹，封面嵌入落日山景相片窗与故事标题线，底部探出丝带书签。
+      </p>
+      <div class="stage">
+        <svg viewBox="0 0 512 512"><use href="#icon-b"/></svg>
+      </div>
+      <div class="sizes-row">
+        <div class="sz"><svg width="64" height="64" viewBox="0 0 512 512"><use href="#icon-b"/></svg><span>64px</span></div>
+        <div class="sz"><svg width="48" height="48" viewBox="0 0 512 512"><use href="#icon-b"/></svg><span>48px</span></div>
+        <div class="sz"><svg width="32" height="32" viewBox="0 0 512 512"><use href="#icon-b"/></svg><span>32px</span></div>
+        <div class="sz"><svg width="24" height="24" viewBox="0 0 512 512"><use href="#icon-b"/></svg><span>24px</span></div>
+        <div class="sz"><svg width="16" height="16" viewBox="0 0 512 512"><use href="#icon-b"/></svg><span>16px</span></div>
+      </div>
+      <div class="themes">
+        <div class="theme-box light"><svg width="44" height="44" viewBox="0 0 512 512"><use href="#icon-b"/></svg><span>浅色桌面</span></div>
+        <div class="theme-box dark"><svg width="44" height="44" viewBox="0 0 512 512"><use href="#icon-b"/></svg><span>深色桌面</span></div>
+      </div>
+      <div class="pros">
+        <b>风格特点：</b>更偏「时间轴 / 文字故事 / 个人档案」气质（对标 Day One），浅底在深色 Windows 任务栏上反差极其醒目。
+      </div>
+    </article>
+
+    <!-- 方案 C -->
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">方案 C · 四瓣暖窗</div>
+          <div class="card-sub">参考图基因重构 · 几何聚合象征</div>
+        </div>
+        <span class="badge">极简符号风</span>
+      </div>
+      <p class="desc">
+        延续参考图四瓣花聚拢意象，统一四片几何花瓣曲线与同色轴四阶明度（晨光→午后→黄昏→夜话），中心圆蕊象征一家人围绕凝聚。
+      </p>
+      <div class="stage">
+        <svg viewBox="0 0 512 512"><use href="#icon-c"/></svg>
+      </div>
+      <div class="sizes-row">
+        <div class="sz"><svg width="64" height="64" viewBox="0 0 512 512"><use href="#icon-c"/></svg><span>64px</span></div>
+        <div class="sz"><svg width="48" height="48" viewBox="0 0 512 512"><use href="#icon-c"/></svg><span>48px</span></div>
+        <div class="sz"><svg width="32" height="32" viewBox="0 0 512 512"><use href="#icon-c"/></svg><span>32px</span></div>
+        <div class="sz"><svg width="24" height="24" viewBox="0 0 512 512"><use href="#icon-c"/></svg><span>24px</span></div>
+        <div class="sz"><svg width="16" height="16" viewBox="0 0 512 512"><use href="#icon-c"/></svg><span>16px</span></div>
+      </div>
+      <div class="themes">
+        <div class="theme-box light"><svg width="44" height="44" viewBox="0 0 512 512"><use href="#icon-c"/></svg><span>浅色桌面</span></div>
+        <div class="theme-box dark"><svg width="44" height="44" viewBox="0 0 512 512"><use href="#icon-c"/></svg><span>深色桌面</span></div>
+      </div>
+      <div class="pros">
+        <b>风格特点：</b>最抽象克制、无具象元素，小尺寸识别率极高，但相比方案 A/B，第一眼「相册 / 回忆录」业务联想稍弱。
+      </div>
+    </article>
+  </section>
+
+  <!-- 桌面与任务栏实景预览 -->
+  <section class="context-section">
+    <div class="context-head">
+      <h2>Windows 桌面快捷方式 &amp; 任务栏实景模拟</h2>
+      <span>从左到右：方案 A（归家相册） · 方案 B（精装回忆录） · 方案 C（四瓣暖窗）</span>
+    </div>
+    <div class="os-grid">
+      <div class="os-mock light">
+        <div class="desktop-area">
+          <div class="desk-shortcut"><svg viewBox="0 0 512 512"><use href="#icon-a"/></svg><span>家庭回忆录<br/>方案 A</span></div>
+          <div class="desk-shortcut"><svg viewBox="0 0 512 512"><use href="#icon-b"/></svg><span>家庭回忆录<br/>方案 B</span></div>
+          <div class="desk-shortcut"><svg viewBox="0 0 512 512"><use href="#icon-c"/></svg><span>家庭回忆录<br/>方案 C</span></div>
+        </div>
+        <div class="taskbar">
+          <span class="tb-dummy"></span>
+          <span class="tb-dummy"></span>
+          <span class="tb-pill active"><svg width="24" height="24" viewBox="0 0 512 512"><use href="#icon-a"/></svg></span>
+          <span class="tb-pill"><svg width="24" height="24" viewBox="0 0 512 512"><use href="#icon-b"/></svg></span>
+          <span class="tb-pill"><svg width="24" height="24" viewBox="0 0 512 512"><use href="#icon-c"/></svg></span>
+          <span class="tb-dummy"></span>
+        </div>
+      </div>
+
+      <div class="os-mock dark">
+        <div class="desktop-area">
+          <div class="desk-shortcut"><svg viewBox="0 0 512 512"><use href="#icon-a"/></svg><span>家庭回忆录<br/>方案 A</span></div>
+          <div class="desk-shortcut"><svg viewBox="0 0 512 512"><use href="#icon-b"/></svg><span>家庭回忆录<br/>方案 B</span></div>
+          <div class="desk-shortcut"><svg viewBox="0 0 512 512"><use href="#icon-c"/></svg><span>家庭回忆录<br/>方案 C</span></div>
+        </div>
+        <div class="taskbar">
+          <span class="tb-dummy"></span>
+          <span class="tb-dummy"></span>
+          <span class="tb-pill active"><svg width="24" height="24" viewBox="0 0 512 512"><use href="#icon-a"/></svg></span>
+          <span class="tb-pill"><svg width="24" height="24" viewBox="0 0 512 512"><use href="#icon-b"/></svg></span>
+          <span class="tb-pill"><svg width="24" height="24" viewBox="0 0 512 512"><use href="#icon-c"/></svg></span>
+          <span class="tb-dummy"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>
