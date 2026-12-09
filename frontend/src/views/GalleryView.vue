@@ -47,6 +47,12 @@
       <button class="result-clear" @click="activeTag = ''">清除</button>
     </div>
 
+    <!-- 月份筛选提示 -->
+    <div v-else-if="filterMonth && !loading" class="result-bar">
+      <strong>{{ filterMonth }} 月</strong> 的回忆
+      <button class="result-clear" @click="clearMonth">清除</button>
+    </div>
+
     <!-- 搜索结果提示条 -->
     <div v-else-if="keyword && !loading" class="result-bar">
       找到 <strong>{{ total }}</strong> 条与「{{ keyword }}」相关的回忆
@@ -105,7 +111,7 @@
       <p v-if="keyword">没有找到与「{{ keyword }}」相关的回忆，换个词试试</p>
       <p v-else-if="filterFav">还没有收藏任何回忆，点心形标记珍藏喜欢的瞬间</p>
       <p v-else>画廊还没有照片呢</p>
-      <button v-if="keyword || filterFav" class="btn btn-secondary" @click="resetFilters">查看全部回忆</button>
+      <button v-if="keyword || filterFav || filterMonth" class="btn btn-secondary" @click="resetFilters">查看全部回忆</button>
       <label v-else class="btn btn-primary">
         <AppIcon name="upload" :size="15" />
         上传第一张照片
@@ -158,6 +164,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { useRoute } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
 import { mediaApi, notesApi, albumsApi } from '@/api'
 import { useToast } from 'vue-toastification'
@@ -172,6 +179,7 @@ import MediaCard from './gallery/MediaCard.vue'
 
 const mediaStore = useMediaStore()
 const toast = useToast()
+const route = useRoute()
 
 const items = ref([])
 const loading = ref(false)
@@ -180,6 +188,7 @@ const filterType = ref('')
 const filterFav = ref(false)
 const keyword = ref('')
 const activeTag = ref('')
+const filterMonth = ref('')
 const tags = ref([])
 const tagsExpanded = ref(false)
 const showDateFilter = ref(false)
@@ -206,7 +215,7 @@ let debounceTimer = null
 let rafId = null
 
 const hasActiveFilters = computed(() => {
-  return !!(keyword.value || filterType.value || filterFav.value || activeTag.value || dateRange.value.start)
+  return !!(keyword.value || filterType.value || filterFav.value || activeTag.value || filterMonth.value || dateRange.value.start)
 })
 
 // ===== 卡片 3D 倾斜（全局事件委托，作用于 .media-card）=====
@@ -388,6 +397,8 @@ watch(sortedItems, (newItems, oldItems) => {
 })
 
 onMounted(async () => {
+  const qMonth = Number(route.query.month)
+  if (qMonth >= 1 && qMonth <= 12) filterMonth.value = qMonth
   await loadMedia()
   loadTags()
   columnCount.value = resolveColumnCount()
@@ -456,11 +467,17 @@ function clearDateFilter() {
   loadMedia()
 }
 
+function clearMonth() {
+  filterMonth.value = ''
+  loadMedia()
+}
+
 function resetFilters() {
   keyword.value = ''
   filterType.value = ''
   filterFav.value = false
   activeTag.value = ''
+  filterMonth.value = ''
   dateRange.value = { start: '', end: '' }
   loadMedia()
 }
@@ -474,6 +491,7 @@ async function loadMedia(reset = true) {
       favorite: filterFav.value || undefined,
       keyword: keyword.value.trim() || undefined,
       tag: activeTag.value || undefined,
+      month: filterMonth.value || undefined,
       sortBy: sortBy.value,
       page: currentPage.value,
       limit: 100,

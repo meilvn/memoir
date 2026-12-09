@@ -51,7 +51,12 @@
 
       <!-- 洞察卡片 -->
       <section class="insight-grid">
-        <div v-reveal="0" class="insight-card">
+        <div
+          v-reveal="0"
+          class="insight-card"
+          :class="{ clickable: stats.span }"
+          @click="goTimeline"
+        >
           <span class="insight-icon"><AppIcon name="calendar" :size="16" /></span>
           <p class="insight-label">记录跨度</p>
           <template v-if="stats.span">
@@ -64,7 +69,12 @@
           </template>
         </div>
 
-        <div v-reveal="70" class="insight-card">
+        <div
+          v-reveal="70"
+          class="insight-card"
+          :class="{ clickable: stats.busiestMonth }"
+          @click="goMonthGallery"
+        >
           <span class="insight-icon"><AppIcon name="clock" :size="16" /></span>
           <p class="insight-label">最常记录的月份</p>
           <template v-if="stats.busiestMonth">
@@ -84,7 +94,11 @@
           <p class="insight-note">平均每条 {{ avgSizeText }}</p>
         </div>
 
-        <div v-reveal="210" class="insight-card">
+        <div
+          v-reveal="210"
+          class="insight-card clickable"
+          @click="goGallery"
+        >
           <span class="insight-icon"><AppIcon name="edit" :size="16" /></span>
           <p class="insight-label">文字与标签</p>
           <p class="insight-value serif">{{ stats.noteCount }} 条备注</p>
@@ -179,6 +193,20 @@ onMounted(async () => {
 
 function goYear(year) {
   router.push(`/timeline?year=${year}`)
+}
+
+function goTimeline() {
+  if (!stats.value.span) return
+  router.push(`/timeline?year=${stats.value.span.from}`)
+}
+
+function goMonthGallery() {
+  if (!stats.value.busiestMonth) return
+  router.push(`/gallery?month=${stats.value.busiestMonth.month}`)
+}
+
+function goGallery() {
+  router.push('/gallery')
 }
 </script>
 
@@ -396,13 +424,16 @@ function goYear(year) {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: $radius-md;
-  cursor: pointer;
   transition: $transition-fast;
 
-  &:hover {
-    border-color: var(--border-strong);
-    box-shadow: $shadow-md;
-    transform: translateY(-2px);
+  &.clickable {
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--border-strong);
+      box-shadow: $shadow-md;
+      transform: translateY(-2px);
+    }
   }
 }
 
