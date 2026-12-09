@@ -26,10 +26,55 @@
             @change="onAvatarChange"
           />
           <div class="profile-info">
-            <p class="profile-name">{{ authStore.user?.nickname || authStore.user?.username || '用户' }}</p>
-            <p class="profile-email">{{ authStore.user?.email || '' }}</p>
-            <span class="profile-role">{{ roleLabel }}</span>
-            <p class="profile-hint">点击头像更换，支持 JPG / PNG / WebP / GIF，不超过 5MB</p>
+            <template v-if="!editingNickname">
+              <div class="name-row">
+                <p class="profile-name">{{ displayName }}</p>
+                <button
+                  type="button"
+                  class="edit-nick-btn"
+                  title="编辑昵称"
+                  :aria-label="'编辑昵称'"
+                  @click="startEditNickname"
+                >
+                  <AppIcon name="edit" :size="16" />
+                </button>
+              </div>
+              <p class="profile-email">{{ authStore.user?.email || '' }}</p>
+              <span class="profile-role">{{ roleLabel }}</span>
+              <p class="profile-hint">点击头像更换，支持 JPG / PNG / WebP / GIF，不超过 5MB</p>
+            </template>
+
+            <template v-else>
+              <div class="name-edit">
+                <input
+                  v-model="nicknameDraft"
+                  class="nickname-input"
+                  :class="{ error: nicknameError }"
+                  type="text"
+                  maxlength="50"
+                  placeholder="给自己起个昵称"
+                  autocomplete="off"
+                  @input="nicknameError = false"
+                  @keydown.enter="saveNickname"
+                  @keydown.esc="cancelEditNickname"
+                />
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  :disabled="!nicknameDraft.trim() || savingNickname"
+                  @click="saveNickname"
+                >
+                  {{ savingNickname ? '保存中' : '保存' }}
+                </button>
+                <button type="button" class="btn btn-ghost" :disabled="savingNickname" @click="cancelEditNickname">
+                  取消
+                </button>
+                <p v-if="nicknameError" class="nickname-error">昵称不能为空</p>
+              </div>
+              <p class="profile-email">{{ authStore.user?.email || '' }}</p>
+              <span class="profile-role">{{ roleLabel }}</span>
+              <p class="profile-hint">昵称最多 50 个字符，保存后在各处显示新昵称</p>
+            </template>
           </div>
         </div>
       </div>
@@ -156,6 +201,47 @@ const avatarText = computed(
   () => authStore.user?.nickname?.[0] || authStore.user?.username?.[0] || 'U',
 )
 const avatarUrl = useSignedUrl(() => authStore.user?.avatarUrl)
+
+// ===== 昵称编辑 =====
+const editingNickname = ref(false)
+const nicknameDraft = ref('')
+const nicknameError = ref(false)
+const savingNickname = ref(false)
+
+const displayName = computed(
+  () => authStore.user?.nickname || authStore.user?.username || '用户',
+)
+
+function startEditNickname() {
+  nicknameDraft.value = authStore.user?.nickname || ''
+  nicknameError.value = false
+  editingNickname.value = true
+}
+
+function cancelEditNickname() {
+  editingNickname.value = false
+  nicknameError.value = false
+}
+
+async function saveNickname() {
+  const nickname = nicknameDraft.value.trim()
+  if (!nickname) {
+    nicknameError.value = true
+    return
+  }
+  savingNickname.value = true
+  try {
+    const user = await usersApi.updateProfile({ nickname })
+    authStore.setUser(user)
+    editingNickname.value = false
+    toast.success('昵称已更新')
+  } catch (err) {
+    const msg = err.response?.data?.message
+    toast.error(Array.isArray(msg) ? msg[0] : msg || '昵称修改失败')
+  } finally {
+    savingNickname.value = false
+  }
+}
 
 const fileInput = ref(null)
 const uploading = ref(false)
@@ -435,6 +521,70 @@ function handleLogout() {
   margin-bottom: 2px;
 }
 
+.name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+
+.edit-nick-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--primary-text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background $transition-fast;
+
+  &:hover {
+    background: var(--primary-soft);
+  }
+}
+
+.name-edit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+
+.nickname-input {
+  flex: 1;
+  min-width: 180px;
+  max-width: 320px;
+  padding: 9px 12px;
+  font-size: $text-base;
+  color: var(--text-primary);
+  background: var(--bg-warm);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  outline: none;
+  transition: border-color $transition-fast, box-shadow $transition-fast;
+
+  &:focus {
+    border-color: var(--primary);
+    background: var(--bg-card);
+    box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.15);
+  }
+
+  &.error {
+    border-color: var(--error);
+  }
+}
+
+.nickname-error {
+  width: 100%;
+  font-size: $text-xs;
+  color: var(--error);
+  margin-top: 2px;
+}
+
 .profile-email {
   font-size: $text-sm;
   color: var(--text-muted);
@@ -498,6 +648,15 @@ function handleLogout() {
   .profile-row {
     flex-direction: column;
     text-align: center;
+  }
+
+  .name-row,
+  .name-edit {
+    justify-content: center;
+  }
+
+  .nickname-input {
+    max-width: 100%;
   }
 
   /* 主题切换在窄屏下占满整行 */
