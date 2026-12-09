@@ -56,7 +56,8 @@
       <SkeletonCard v-for="n in 12" :key="n" variant="media" showText />
     </div>
 
-    <div v-else-if="sortedItems.length" class="masonry-gallery" :class="viewMode">
+    <!-- 网格视图：直接平铺 -->
+    <div v-else-if="viewMode === 'grid'" class="masonry-gallery grid">
       <MediaCard
         v-for="(media, i) in sortedItems"
         :key="media.id"
@@ -69,6 +70,24 @@
         @toggle-select="toggleSelect"
         @delete="confirmDelete"
       />
+    </div>
+
+    <!-- 瀑布流：JS 分栏，避免 CSS columns 整墙重排跳动 -->
+    <div v-else class="masonry-gallery masonry">
+      <div v-for="(col, ci) in columns" :key="ci" class="masonry-col">
+        <MediaCard
+          v-for="cell in col"
+          :key="cell.media.id"
+          :media="cell.media"
+          :index="cell.index"
+          :batch-mode="batchMode"
+          :selected="selectedIds.has(cell.media.id)"
+          :view-mode="viewMode"
+          @open="openLightbox"
+          @toggle-select="toggleSelect"
+          @delete="confirmDelete"
+        />
+      </div>
     </div>
 
     <!-- 无限滚动哨兵 -->
@@ -179,6 +198,7 @@ const batchMode = ref(false)
 const selectedIds = ref(new Set())
 const hasMore = ref(true)
 const currentPage = ref(1)
+const columnCount = ref(4)
 let lastSelectedIndex = -1
 const scrollSentinel = ref(null)
 let observer = null
@@ -326,6 +346,38 @@ watch([viewMode, sortBy], () => {
 // 排序由后端完成（sortBy 透传），前端直接按返回顺序渲染
 const sortedItems = computed(() => items.value)
 
+// 响应式列数：手机 2 / 平板 3 / 桌面 4
+function resolveColumnCount() {
+  const w = window.innerWidth
+  if (w <= 640) return 2
+  if (w <= 1024) return 3
+  return 4
+}
+
+// 贪心分栏：按宽高比估算高度，依次放入当前最矮的列，避免 CSS columns 整墙重排
+const columns = computed(() => {
+  const n = columnCount.value
+  const cols = Array.from({ length: n }, () => ({ items: [], height: 0 }))
+  sortedItems.value.forEach((media, index) => {
+    const ratio = media.width && media.height ? media.height / media.width : 0.75
+    let shortest = 0
+    for (let i = 1; i < n; i++) {
+      if (cols[i].height < cols[shortest].height) shortest = i
+    }
+    cols[shortest].items.push({ media, index })
+    cols[shortest].height += ratio
+  })
+  return cols.map((c) => c.items)
+})
+
+let resizeTimer = null
+function onResize() {
+  if (resizeTimer) clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => {
+    columnCount.value = resolveColumnCount()
+  }, 120)
+}
+
 // 画廊从无到有时重新初始化鼠标跟踪
 watch(sortedItems, (newItems, oldItems) => {
   if (newItems.length > 0 && (!oldItems || oldItems.length === 0)) {
@@ -338,6 +390,8 @@ watch(sortedItems, (newItems, oldItems) => {
 onMounted(async () => {
   await loadMedia()
   loadTags()
+  columnCount.value = resolveColumnCount()
+  window.addEventListener('resize', onResize)
   await nextTick()
   setupInfiniteScroll()
   setTimeout(() => {
@@ -349,6 +403,8 @@ onBeforeUnmount(() => {
   if (debounceTimer) clearTimeout(debounceTimer)
   if (observer) observer.disconnect()
   if (rafId) cancelAnimationFrame(rafId)
+  if (resizeTimer) clearTimeout(resizeTimer)
+  window.removeEventListener('resize', onResize)
   cleanupGlobalMouseTracking()
 })
 
@@ -672,14 +728,21 @@ async function executeDelete() {
 }
 
 .masonry-gallery {
-  columns: 4;
-  column-gap: $space-4;
+  display: flex;
+  align-items: flex-start;
+  gap: $space-4;
 
-  @media (max-width: $bp-tablet) { columns: 3; }
-  @media (max-width: $bp-mobile) { columns: 2; }
+  &.masonry {
+    .masonry-col {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: $space-4;
+    }
+  }
 
   &.grid {
-    columns: 1;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: $space-4;

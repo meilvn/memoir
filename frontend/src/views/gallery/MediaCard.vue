@@ -256,8 +256,7 @@ function formatDuration(seconds) {
 }
 
 .media-card {
-  break-inside: avoid;
-  margin-bottom: $space-4;
+  margin-bottom: 0;
   border-radius: $radius-md;
   overflow: hidden;
   cursor: pointer;
