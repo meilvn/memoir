@@ -1,9 +1,16 @@
 <template>
   <transition name="fade">
     <div v-if="count > 0" class="batch-bar">
+      <button class="batch-btn ghost" @click="emit('toggle-select-all')">
+        <AppIcon :name="allSelected ? 'check' : 'grid'" :size="14" />
+        {{ allSelected ? '取消全选' : '全选当前' }}
+      </button>
       <span class="batch-count">已选 {{ count }} 项</span>
       <button class="batch-btn" @click="emit('favorite')">
         <AppIcon name="heart" :size="14" />批量收藏
+      </button>
+      <button class="batch-btn" @click="emit('add-to-album')">
+        <AppIcon name="folder" :size="14" />加入相册
       </button>
       <button class="batch-btn" @click="emit('download')">
         <AppIcon name="download" :size="14" />批量下载
@@ -21,28 +28,38 @@ import AppIcon from '@/components/AppIcon.vue'
 
 defineProps({
   count: { type: Number, default: 0 },
+  total: { type: Number, default: 0 },
+  allSelected: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['favorite', 'download', 'delete', 'cancel'])
+const emit = defineEmits([
+  'toggle-select-all', 'favorite', 'add-to-album', 'download', 'delete', 'cancel',
+])
 </script>
 
 <style scoped lang="scss">
-/* 批量操作栏 */
+/* 吸底悬浮批量工具条 */
 .batch-bar {
+  position: fixed;
+  bottom: $space-5;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 900;
   display: flex;
   align-items: center;
   gap: $space-3;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100vw - 32px);
   padding: $space-3 $space-4;
-  background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.08) 0%, rgba(var(--primary-rgb), 0.04) 100%);
-  border: 1px solid rgba(var(--primary-rgb), 0.2);
-  border-radius: $radius-md;
-  margin-bottom: $space-4;
-  box-shadow: $shadow-sm;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: $radius-full;
+  box-shadow: $shadow-lg;
 
   .batch-count {
     font-weight: 600;
     color: var(--primary);
-    margin-right: $space-2;
   }
 
   .batch-btn {

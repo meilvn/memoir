@@ -92,4 +92,9 @@ export class QueryMediaDto {
   @IsOptional()
   @IsString()
   endDate?: string
+
+  // 排序：newest 最新优先（默认）/ oldest 最早优先 / name 按文件名
+  @IsOptional()
+  @IsEnum(['newest', 'oldest', 'name'])
+  sortBy?: 'newest' | 'oldest' | 'name'
 }

@@ -99,10 +99,10 @@ const imgSrc = computed(() => {
 
 const mediaAspectStyle = computed(() => {
   if (props.viewMode === 'grid') return undefined
-  if (props.media.width && props.media.height) {
-    return { aspectRatio: `${props.media.width} / ${props.media.height}` }
-  }
-  return undefined
+  const { width, height } = props.media
+  if (width && height) return { aspectRatio: `${width} / ${height}` }
+  // 签名/尺寸未就绪时先按 4:3 占位，避免卡片高度从 0 撑开（CLS）
+  return { aspectRatio: '4 / 3' }
 })
 
 function onImgError() {
@@ -282,6 +282,8 @@ function formatDuration(seconds) {
 
   img {
     width: 100%;
+    height: 100%;
+    object-fit: cover;
     display: block;
     transition: opacity 0.2s;
     will-change: opacity;

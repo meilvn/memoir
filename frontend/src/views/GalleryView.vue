@@ -31,8 +31,12 @@
     <!-- 批量操作栏 -->
     <GalleryBatchBar
       :count="selectedIds.size"
+      :total="sortedItems.length"
+      :all-selected="allSelected"
+      @toggle-select-all="toggleSelectAll"
       @favorite="batchFavorite"
       @download="batchDownload"
+      @add-to-album="openAlbumPicker"
       @delete="batchDelete"
       @cancel="clearSelection"
     />
@@ -98,14 +102,45 @@
       @favorite-change="onLightboxFavChange"
     />
 
-    <ConfirmDialog v-model="deleteDialogOpen" @confirm="executeDelete" />
+    <!-- 批量加入相册选择 -->
+    <teleport to="body">
+      <div v-if="albumPickerOpen" class="album-picker-overlay" @click.self="albumPickerOpen = false">
+        <div class="album-picker-card">
+          <h3 class="picker-title">加入相册</h3>
+          <p class="picker-sub">已选 {{ selectedIds.size }} 张，选择要加入的相册</p>
+          <div class="picker-list">
+            <button
+              v-for="al in albums"
+              :key="al.id"
+              class="picker-item"
+              :disabled="savingAlbum"
+              @click="addToAlbum(al.id)"
+            >
+              <AppIcon name="folder" :size="16" />
+              <span>{{ al.name }}</span>
+            </button>
+            <p v-if="!albums.length" class="picker-empty">还没有相册</p>
+          </div>
+          <button class="btn btn-secondary" @click="albumPickerOpen = false">取消</button>
+        </div>
+      </div>
+    </teleport>
+
+    <ConfirmDialog
+      v-model="deleteDialogOpen"
+      :title="deleteMode === 'batch' ? '批量删除' : '确认删除'"
+      :message="deleteMode === 'batch'
+        ? `确定删除选中的 ${selectedIds.size} 项吗？此操作不可撤销。`
+        : '确定要删除这条回忆吗？此操作不可撤销。'"
+      @confirm="executeDelete"
+    />
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useMediaStore } from '@/stores/media'
-import { mediaApi, notesApi } from '@/api'
+import { mediaApi, notesApi, albumsApi } from '@/api'
 import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
 import Lightbox from '@/components/Lightbox.vue'
@@ -136,9 +171,15 @@ const viewMode = ref('masonry')
 const sortBy = ref('newest')
 const deleteDialogOpen = ref(false)
 const deleteTarget = ref(null)
+const deleteMode = ref('single') // single | batch
+const albumPickerOpen = ref(false)
+const albums = ref([])
+const savingAlbum = ref(false)
 const batchMode = ref(false)
 const selectedIds = ref(new Set())
 const hasMore = ref(true)
+const currentPage = ref(1)
+let lastSelectedIndex = -1
 const scrollSentinel = ref(null)
 let observer = null
 let debounceTimer = null
@@ -282,19 +323,8 @@ watch([viewMode, sortBy], () => {
   }))
 })
 
-// 排序后的媒体列表
-const sortedItems = computed(() => {
-  const list = [...items.value]
-  switch (sortBy.value) {
-    case 'oldest':
-      return list.sort((a, b) => new Date(a.takenAt) - new Date(b.takenAt))
-    case 'name':
-      return list.sort((a, b) => a.filename.localeCompare(b.filename))
-    case 'newest':
-    default:
-      return list.sort((a, b) => new Date(b.takenAt) - new Date(a.takenAt))
-  }
-})
+// 排序由后端完成（sortBy 透传），前端直接按返回顺序渲染
+const sortedItems = computed(() => items.value)
 
 // 画廊从无到有时重新初始化鼠标跟踪
 watch(sortedItems, (newItems, oldItems) => {
@@ -322,7 +352,7 @@ onBeforeUnmount(() => {
   cleanupGlobalMouseTracking()
 })
 
-watch([filterType, filterFav, activeTag], async () => {
+watch([filterType, filterFav, activeTag, sortBy], async () => {
   await loadMedia(true)
 })
 
@@ -382,13 +412,14 @@ function resetFilters() {
 async function loadMedia(reset = true) {
   loading.value = true
   try {
-    const page = reset ? 1 : (items.value.length / 100) + 1
+    currentPage.value = reset ? 1 : currentPage.value + 1
     const params = {
       mediaType: filterType.value || undefined,
       favorite: filterFav.value || undefined,
       keyword: keyword.value.trim() || undefined,
       tag: activeTag.value || undefined,
-      page: reset ? 1 : page,
+      sortBy: sortBy.value,
+      page: currentPage.value,
       limit: 100,
     }
     if (dateRange.value.start) {
@@ -399,7 +430,8 @@ async function loadMedia(reset = true) {
     if (reset) {
       items.value = data.items
     } else {
-      items.value = [...items.value, ...data.items]
+      const exist = new Set(items.value.map((m) => m.id))
+      items.value = [...items.value, ...data.items.filter((m) => !exist.has(m.id))]
     }
     total.value = data.total
     hasMore.value = items.value.length < total.value
@@ -445,17 +477,41 @@ function toggleBatchMode() {
   if (!batchMode.value) clearSelection()
 }
 
+const allSelected = computed(
+  () => sortedItems.value.length > 0 && selectedIds.value.size === sortedItems.value.length,
+)
+
 function toggleSelect(media, e) {
   e.stopPropagation()
-  const set = selectedIds.value
-  if (set.has(media.id)) set.delete(media.id)
-  else set.add(media.id)
-  // trigger reactivity
-  selectedIds.value = new Set(set)
+  const idx = sortedItems.value.findIndex((m) => m.id === media.id)
+  const set = new Set(selectedIds.value)
+
+  // Shift 连选：以上一次选中项为起点到当前项的区间整体勾选
+  if (e.shiftKey && lastSelectedIndex >= 0 && idx >= 0) {
+    const [from, to] = lastSelectedIndex < idx ? [lastSelectedIndex, idx] : [idx, lastSelectedIndex]
+    for (let i = from; i <= to; i++) set.add(sortedItems.value[i].id)
+  } else if (set.has(media.id)) {
+    set.delete(media.id)
+  } else {
+    set.add(media.id)
+  }
+  if (idx >= 0) lastSelectedIndex = idx
+  selectedIds.value = set
+}
+
+function toggleSelectAll() {
+  const set = new Set(selectedIds.value)
+  if (allSelected.value) {
+    sortedItems.value.forEach((m) => set.delete(m.id))
+  } else {
+    sortedItems.value.forEach((m) => set.add(m.id))
+  }
+  selectedIds.value = set
 }
 
 function clearSelection() {
   selectedIds.value = new Set()
+  lastSelectedIndex = -1
 }
 
 async function batchFavorite() {
@@ -486,17 +542,41 @@ function batchDownload() {
   toast.success(`开始下载 ${mediaItems.length} 个文件`)
 }
 
-async function batchDelete() {
-  if (!confirm(`确定删除选中的 ${selectedIds.value.size} 项吗？`)) return
-  const ids = Array.from(selectedIds.value)
+async function openAlbumPicker() {
+  if (!selectedIds.value.size) return
+  albumPickerOpen.value = true
+  if (!albums.value.length) {
+    try {
+      albums.value = await albumsApi.findAll()
+    } catch {
+      albums.value = []
+    }
+  }
+}
+
+async function addToAlbum(albumId) {
+  if (!albumId || savingAlbum.value) return
+  savingAlbum.value = true
   try {
-    await Promise.all(ids.map((id) => mediaStore.removeMedia(id)))
-    toast.success(`已删除 ${ids.length} 项`)
-    await loadMedia()
+    const ids = Array.from(selectedIds.value)
+    const results = await Promise.allSettled(ids.map((id) => albumsApi.addMedia(albumId, id)))
+    const failed = results.filter((r) => r.status === 'rejected').length
+    const ok = ids.length - failed
+    if (failed === 0) toast.success(`已添加 ${ok} 张到相册`)
+    else toast.warning(`成功 ${ok} 张，失败 ${failed} 张`)
+    albumPickerOpen.value = false
     clearSelection()
   } catch {
-    toast.error('批量删除失败')
+    toast.error('加入相册失败')
+  } finally {
+    savingAlbum.value = false
   }
+}
+
+function batchDelete() {
+  if (!selectedIds.value.size) return
+  deleteMode.value = 'batch'
+  deleteDialogOpen.value = true
 }
 
 function confirmDelete(media) {
@@ -505,6 +585,18 @@ function confirmDelete(media) {
 }
 
 async function executeDelete() {
+  if (deleteMode.value === 'batch') {
+    const ids = Array.from(selectedIds.value)
+    try {
+      await Promise.allSettled(ids.map((id) => mediaStore.removeMedia(id)))
+      toast.success(`已删除 ${ids.length} 项`)
+      clearSelection()
+      await loadMedia()
+    } catch {
+      toast.error('批量删除失败')
+    }
+    return
+  }
   if (!deleteTarget.value) return
   try {
     await mediaStore.removeMedia(deleteTarget.value.id)
@@ -627,6 +719,84 @@ async function executeDelete() {
 
 .empty-icon {
   color: var(--text-muted);
+}
+
+/* ===== 批量加入相册弹层 ===== */
+.album-picker-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(22, 20, 18, 0.55);
+  backdrop-filter: blur(6px);
+  padding: $space-5;
+}
+
+.album-picker-card {
+  width: 100%;
+  max-width: 384px;
+  padding: $space-6;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: $radius-lg;
+  box-shadow: $shadow-lg;
+  text-align: center;
+}
+
+.picker-title {
+  font-family: $font-serif;
+  font-size: $text-lg;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: $space-2;
+}
+
+.picker-sub {
+  font-size: $text-sm;
+  color: var(--text-secondary);
+  margin-bottom: $space-4;
+}
+
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+  margin-bottom: $space-5;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.picker-item {
+  display: flex;
+  align-items: center;
+  gap: $space-3;
+  padding: $space-3 $space-4;
+  border: 1px solid var(--border);
+  border-radius: $radius-md;
+  background: var(--bg-warm);
+  color: var(--text-primary);
+  font-size: $text-sm;
+  font-family: inherit;
+  cursor: pointer;
+  transition: $transition-fast;
+
+  &:hover:not(:disabled) {
+    border-color: var(--primary);
+    background: $primary-soft;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+}
+
+.picker-empty {
+  font-size: $text-sm;
+  color: var(--text-muted);
+  padding: $space-4 0;
 }
 
 /* ===== 性能优化：减少动画偏好 ===== */

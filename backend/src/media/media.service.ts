@@ -215,7 +215,18 @@ export class MediaService {
     // 拼 SQL 前先做归属校验
     if (dto.albumId) await this.assertAlbumAccess(dto.albumId, user?.sub)
 
-    const qb = this.mediaRepository.createQueryBuilder('m').orderBy('m.taken_at', 'DESC')
+    const qb = this.mediaRepository.createQueryBuilder('m')
+    switch (dto.sortBy) {
+      case 'oldest':
+        qb.orderBy('m.taken_at', 'ASC')
+        break
+      case 'name':
+        qb.orderBy('m.filename', 'ASC')
+        break
+      case 'newest':
+      default:
+        qb.orderBy('m.taken_at', 'DESC')
+    }
 
     if (user) applyVisibility(qb, 'm', user)
 
