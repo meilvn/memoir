@@ -18,8 +18,8 @@
       <input ref="fileInput" type="file" multiple accept="image/*,video/*" class="sr-only" @change="onSelect" />
       <div class="drop-content">
         <span class="drop-icon"><AppIcon name="upload" :size="28" /></span>
-        <p class="drop-text">拖拽文件到这里，或点击选择</p>
-        <p class="drop-hint">最多 20 张，单文件不超过 50 MB</p>
+        <p class="drop-text">拖拽文件或文件夹到这里，或点击选择</p>
+        <p class="drop-hint">最多 {{ MAX_COUNT }} 个文件，单文件不超过 50 MB</p>
       </div>
     </div>
 
@@ -85,6 +85,14 @@ function isImage(file) {
   return (file.type || '').startsWith('image/')
 }
 
+const MEDIA_EXT = /\.(jpe?g|png|gif|webp|bmp|mp4|mov|mkv|webm|avi|m4v)$/i
+
+function isMedia(file) {
+  const t = file.type || ''
+  if (t.startsWith('image/') || t.startsWith('video/')) return true
+  return MEDIA_EXT.test(file.name || '')
+}
+
 function wrapFile(file) {
   return {
     file,
@@ -108,7 +116,11 @@ function addFiles(list) {
     error.value = `最多上传 ${MAX_COUNT} 个文件`
     return
   }
-  const incoming = Array.from(list)
+  const incoming = Array.from(list).filter(isMedia)
+  if (!incoming.length) {
+    error.value = '没有可上传的图片或视频'
+    return
+  }
   if (incoming.length > remaining) {
     error.value = `单次最多 ${MAX_COUNT} 个文件，已截取前 ${remaining} 个`
   }
@@ -116,9 +128,59 @@ function addFiles(list) {
   files.value.push(...items)
 }
 
-function onDrop(e) {
+// 递归读取拖拽进来的文件/文件夹；浏览器不支持目录条目时回退到普通文件列表
+function readEntries(entries) {
+  const walker = []
+  const queue = [...entries]
+  return new Promise((resolve) => {
+    const step = () => {
+      if (!queue.length) {
+        resolve(walker)
+        return
+      }
+      const entry = queue.shift()
+      if (entry.isFile) {
+        entry.file(
+          (file) => { walker.push(file); step() },
+          () => step(),
+        )
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader()
+        const readBatch = () => {
+          reader.readEntries((batch) => {
+            if (batch.length) {
+              queue.push(...batch)
+              readBatch()
+            } else {
+              step()
+            }
+          }, () => step())
+        }
+        readBatch()
+      } else {
+        step()
+      }
+    }
+    step()
+  })
+}
+
+async function collectDropFiles(dt) {
+  const entries = []
+  if (dt?.items?.length && typeof dt.items[0].webkitGetAsEntry === 'function') {
+    for (const item of dt.items) {
+      const entry = item.webkitGetAsEntry()
+      if (entry) entries.push(entry)
+    }
+  }
+  if (entries.length) return readEntries(entries)
+  return Array.from(dt?.files || [])
+}
+
+async function onDrop(e) {
   dragging.value = false
-  if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files)
+  const dropped = await collectDropFiles(e.dataTransfer)
+  if (dropped.length) addFiles(dropped)
 }
 
 function onSelect(e) {
