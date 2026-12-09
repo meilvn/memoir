@@ -125,7 +125,7 @@
   </teleport>
 
   <!-- 故事编辑弹窗（新增 / 编辑共用） -->
-  <StoryEditModal v-model="editOpen" :story="editingStory" @save="handleSave" @remove-extra="removeExtra" />
+  <StoryEditModal v-model="editOpen" :story="editingStory" @save="handleSave" @remove-extra="removeExtra" @add-extra="addExtra" />
 
   <!-- 删除确认对话框 -->
   <ConfirmDialog
@@ -287,6 +287,10 @@ async function handleSave(form) {
 
 function removeExtra(index) {
   editingStory.value?.extraMedias?.splice(index, 1)
+}
+
+function addExtra(media) {
+  editingStory.value?.extraMedias?.push(media)
 }
 
 async function loadStories() {

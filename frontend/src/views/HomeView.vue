@@ -254,11 +254,16 @@
             v-focusable
             @click="router.push(`/media/${story.mediaId}`)"
           >
-            <img
-              :src="mediaStore.getMediaUrl(story.media?.thumbnailPath)"
-              :alt="story.media?.filename"
-              loading="lazy"
-            />
+            <div class="wall-img">
+              <img
+                :src="mediaStore.getMediaUrl(story.media?.thumbnailPath)"
+                :alt="story.media?.filename"
+                loading="lazy"
+              />
+              <span v-if="(story.extraMediaIds || []).length" class="wall-count">
+                {{ 1 + story.extraMediaIds.length }} 张
+              </span>
+            </div>
             <div class="wall-ops">
               <FavoriteButton
                 :model-value="!!favMap[story.mediaId]"
@@ -288,6 +293,7 @@
       :story="editingStory"
       @save="handleSave"
       @remove-extra="removeExtra"
+      @add-extra="addExtra"
     />
 
     <!-- 删除确认（复用现有组件） -->
@@ -828,6 +834,10 @@ async function handleSave(form) {
 
 function removeExtra(index) {
   editingStory.value?.extraMedias?.splice(index, 1)
+}
+
+function addExtra(media) {
+  editingStory.value?.extraMedias?.push(media)
 }
 
 function confirmDelete(story) {
@@ -1765,18 +1775,24 @@ onUnmounted(() => {
   cursor: pointer;
   transition: transform 0.35s $ease-out, box-shadow 0.35s $ease-out;
 
-  img {
-    width: 100%;
-    object-fit: cover;
-    display: block;
-    filter: saturate(0.9) contrast(0.97);
+  .wall-img {
+    position: relative;
+    border-radius: 3px;
+    overflow: hidden;
+
+    img {
+      width: 100%;
+      object-fit: cover;
+      display: block;
+      filter: saturate(0.9) contrast(0.97);
+    }
   }
 
-  &:nth-child(odd) img {
+  &:nth-child(odd) .wall-img img {
     aspect-ratio: 4 / 3;
   }
 
-  &:nth-child(even) img {
+  &:nth-child(even) .wall-img img {
     aspect-ratio: 3 / 2;
   }
 
@@ -1789,6 +1805,17 @@ onUnmounted(() => {
       transform: translateY(0);
     }
   }
+}
+
+.wall-count {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 7px;
+  border-radius: $radius-full;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
 }
 
 .wall-ops {

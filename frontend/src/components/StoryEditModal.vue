@@ -29,11 +29,46 @@
             </div>
 
             <!-- 附加照片（最多 8 张，连同封面共 9 张） -->
-            <div v-if="story?.extraMedias?.length" class="extra-strip">
-              <div v-for="(m, i) in story.extraMedias" :key="m.id" class="extra-thumb">
+            <div class="extra-strip">
+              <div v-for="(m, i) in extraMedias" :key="m.id" class="extra-thumb">
                 <img :src="mediaStore.getMediaUrl(m.thumbnailPath)" :alt="m.filename" />
                 <button type="button" class="extra-remove" @click="emit('remove-extra', i)" aria-label="移除">×</button>
               </div>
+              <button
+                v-if="extraMedias.length < MAX_EXTRA"
+                type="button"
+                class="extra-add"
+                @click="togglePicker"
+              >
+                <AppIcon name="plus" :size="16" />
+                <span>添加照片</span>
+              </button>
+            </div>
+
+            <!-- 已有照片选择器 -->
+            <div v-if="pickerOpen" class="extra-picker">
+              <div v-if="pickerLoading" class="picker-hint">正在加载照片…</div>
+              <template v-else-if="candidates.length">
+                <div class="picker-grid">
+                  <button
+                    v-for="m in candidates"
+                    :key="m.id"
+                    type="button"
+                    class="picker-item"
+                    :class="{ selected: selectedIdSet.has(m.id) }"
+                    @click="toggleCandidate(m)"
+                  >
+                    <img :src="mediaStore.getMediaUrl(m.thumbnailPath)" :alt="m.filename" />
+                    <span v-if="selectedIdSet.has(m.id)" class="picker-badge">✓</span>
+                  </button>
+                </div>
+                <div v-if="candidates.length < pickerTotal" class="picker-more">
+                  <button type="button" class="btn btn-ghost" :disabled="loadingMore" @click="loadMore">
+                    {{ loadingMore ? '加载中…' : '加载更多照片' }}
+                  </button>
+                </div>
+              </template>
+              <div v-else class="picker-hint">暂无可添加的照片</div>
             </div>
 
             <!-- 内容编辑器 -->
@@ -127,6 +162,7 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
 import { useToast } from 'vue-toastification'
+import { mediaApi } from '@/api'
 import AppIcon from '@/components/AppIcon.vue'
 
 const props = defineProps({
@@ -140,15 +176,29 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['update:modelValue', 'save', 'remove-extra'])
+const emit = defineEmits(['update:modelValue', 'save', 'remove-extra', 'add-extra'])
 
 const router = useRouter()
 const mediaStore = useMediaStore()
 const toast = useToast()
 
+const MAX_EXTRA = 8
+const PAGE_SIZE = 24
+
 const moods = ['😊', '😂', '❤️', '🤔', '😮', '🎉']
 const tagInput = ref('')
 const saving = ref(false)
+
+const extraMedias = computed(() => props.story?.extraMedias || [])
+const selectedIdSet = computed(() => new Set(extraMedias.value.map((m) => m.id)))
+
+// 已有照片选择器
+const pickerOpen = ref(false)
+const candidates = ref([])
+const pickerLoading = ref(false)
+const pickerPage = ref(1)
+const pickerTotal = ref(0)
+const loadingMore = ref(false)
 
 // 已有内容 = 编辑模式；空内容 = 新增模式
 const editing = computed(() => !!props.story?.content)
@@ -172,6 +222,17 @@ watch(
     }
   },
   { immediate: true }
+)
+
+// 弹窗关闭时收起选择器并清空候选
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (!open) {
+      pickerOpen.value = false
+      candidates.value = []
+    }
+  }
 )
 
 function close() {
@@ -208,6 +269,51 @@ async function handleSave() {
     emit('save', formData.value)
   } finally {
     saving.value = false
+  }
+}
+
+async function loadCandidates(reset) {
+  const data = await mediaApi.findAll({ page: pickerPage.value, limit: PAGE_SIZE })
+  const exclude = new Set([props.story?.mediaId, ...selectedIdSet.value])
+  const fresh = (data.items || []).filter((m) => !exclude.has(m.id))
+  candidates.value = reset ? fresh : [...candidates.value, ...fresh]
+  pickerTotal.value = data.total
+}
+
+async function togglePicker() {
+  pickerOpen.value = !pickerOpen.value
+  if (!pickerOpen.value) return
+  pickerLoading.value = true
+  pickerPage.value = 1
+  try {
+    await loadCandidates(true)
+  } catch {
+    toast.error('照片加载失败')
+  } finally {
+    pickerLoading.value = false
+  }
+}
+
+async function loadMore() {
+  loadingMore.value = true
+  pickerPage.value += 1
+  try {
+    await loadCandidates(false)
+  } catch {
+    toast.error('加载失败')
+  } finally {
+    loadingMore.value = false
+  }
+}
+
+function toggleCandidate(m) {
+  const idx = extraMedias.value.findIndex((x) => x.id === m.id)
+  if (idx > -1) {
+    emit('remove-extra', idx)
+  } else if (extraMedias.value.length >= MAX_EXTRA) {
+    toast.warning('附加照片最多 8 张')
+  } else {
+    emit('add-extra', m)
   }
 }
 
@@ -355,6 +461,90 @@ function formatDate(dateStr) {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.extra-add {
+  width: 72px;
+  height: 72px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: $radius-md;
+  background: var(--bg-light);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--primary-text);
+  cursor: pointer;
+  font-size: 12px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+
+  &:hover {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+  }
+}
+
+.extra-picker {
+  margin-bottom: $space-5;
+}
+
+.picker-hint {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: $text-sm;
+  padding: $space-4 0;
+}
+
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: $space-2;
+}
+
+.picker-item {
+  position: relative;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: $radius-md;
+  overflow: hidden;
+  cursor: pointer;
+  aspect-ratio: 1;
+  background: var(--bg-light);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  &.selected {
+    border-color: var(--primary);
+  }
+}
+
+.picker-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+}
+
+.picker-more {
+  display: flex;
+  justify-content: center;
+  margin-top: $space-2;
 }
 
 // 表单组
