@@ -11,6 +11,7 @@
 }
 
 :root {
+  color-scheme: light;
   /* —— 浅色（默认，暖纸）—— */
   --primary: #C96F4A;
   --primary-rgb: 201, 111, 74;
@@ -18,6 +19,7 @@
   --primary-dark: #A85635;
   --primary-text: #A85635;
   --primary-text-rgb: 168, 86, 53;
+  --primary-soft: rgba(201, 111, 74, 0.08);
   --bg-warm: #F8F5F0;
   --bg-light: #F0EBE4;
   --bg-card: #FFFFFF;
@@ -30,7 +32,9 @@
   --error: #B14E40;
   --error-rgb: 177, 78, 64;
   --success: #3C6F52;
+  --success-rgb: 60, 111, 82;
   --warning: #8A6120;
+  --warning-rgb: 138, 97, 32;
   --radius-sm: #{$radius-sm};
   --radius-md: #{$radius-md};
   --radius-lg: #{$radius-lg};
@@ -39,12 +43,14 @@
 
 /* —— 深色（暖墨）：只覆盖语义色，间距/圆角/字阶不动 —— */
 [data-theme="dark"] {
+  color-scheme: dark;
   --primary: #C96F4A;
   --primary-rgb: 201, 111, 74;
   --primary-light: #D9825E;
   --primary-dark: #8A4829;
   --primary-text: #D9825E;
   --primary-text-rgb: 217, 130, 94;
+  --primary-soft: rgba(201, 111, 74, 0.14);
   --bg-warm: #1C1916;
   --bg-light: #2A2621;
   --bg-card: #24201C;
@@ -57,7 +63,9 @@
   --error: #D97A6C;
   --error-rgb: 217, 122, 108;
   --success: #7FB08C;
+  --success-rgb: 127, 176, 140;
   --warning: #D39B5E;
+  --warning-rgb: 211, 155, 94;
 }
 
 html {
@@ -485,7 +493,7 @@ img {
 
 // ===== Skeleton =====
 .skeleton {
-  background: linear-gradient(90deg, var(--bg-light) 25%, color-mix(in srgb, var(--bg-light) 90%, white) 50%, var(--bg-light) 75%);
+  background: linear-gradient(90deg, var(--bg-light) 25%, color-mix(in srgb, var(--bg-light) 84%, var(--text-muted)) 50%, var(--bg-light) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
   border-radius: $radius-sm;
@@ -556,8 +564,19 @@ img {
   outline-offset: 2px;
 }
 
-// ===== Reduced motion =====
+// ===== Reduced motion & user animations toggle =====
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+[data-animations="off"] {
   *,
   *::before,
   *::after {

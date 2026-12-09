@@ -1094,7 +1094,7 @@ onUnmounted(() => {
   height: 220px;
   top: -70px;
   right: 8%;
-  background: var(--primary-soft, #e8c9b8);
+  background: rgba(var(--primary-rgb), 0.28);
   animation: orb-drift 14s ease-in-out infinite;
   translate: calc(var(--hmx) * 24px) calc(var(--hmy) * 24px);
 }
@@ -1104,7 +1104,7 @@ onUnmounted(() => {
   height: 160px;
   bottom: -60px;
   left: 6%;
-  background: #f0d9c8;
+  background: rgba(var(--primary-rgb), 0.2);
   animation: orb-drift 18s ease-in-out infinite reverse;
   translate: calc(var(--hmx) * -36px) calc(var(--hmy) * -36px);
 }
@@ -1117,7 +1117,7 @@ onUnmounted(() => {
   width: 360px;
   height: 360px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 220, 180, 0.55), transparent 65%);
+  background: radial-gradient(circle, rgba(var(--primary-rgb), 0.24), transparent 65%);
   filter: blur(20px);
   pointer-events: none;
   mix-blend-mode: soft-light;
@@ -1465,9 +1465,10 @@ onUnmounted(() => {
 
 .journey-photo {
   background: var(--bg-card);
+  border: 1px solid var(--border);
   padding: 12px;
   border-radius: 3px;
-  box-shadow: 0 20px 48px rgba(45, 42, 38, 0.14);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.14);
   overflow: hidden;
 
   img {
@@ -1757,9 +1758,10 @@ onUnmounted(() => {
 .wall-card {
   position: relative;
   background: var(--bg-card);
+  border: 1px solid var(--border);
   padding: 8px;
   border-radius: 3px;
-  box-shadow: 0 14px 34px rgba(45, 42, 38, 0.12);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.12);
   cursor: pointer;
   transition: transform 0.35s $ease-out, box-shadow 0.35s $ease-out;
 

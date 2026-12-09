@@ -692,7 +692,7 @@ onBeforeUnmount(() => {
 
   &:hover {
     background: var(--bg-light);
-    color: var(--danger, #c25b4a);
+    color: var(--error);
     opacity: 1;
   }
 }

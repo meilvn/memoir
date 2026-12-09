@@ -9,44 +9,50 @@
     ]"
     @click="batchMode ? emit('toggle-select', media, $event) : emit('open', index)"
   >
-    <div class="card-media">
+    <div
+      class="card-media"
+      :style="mediaAspectStyle"
+      @mouseenter="startVideoPreview"
+      @mouseleave="stopVideoPreview"
+    >
       <img
-        :src="mediaStore.getMediaUrl(media.thumbnailPath)"
+        :src="imgSrc"
         :alt="media.filename"
         loading="lazy"
         :data-media-id="media.id"
         class="card-img"
         :class="{ loaded, hidden: videoVisible }"
         @load="loaded = true"
+        @error="onImgError"
       />
       <div v-if="!loaded" class="img-shimmer" />
       <video
         v-if="media.mediaType === 'VIDEO'"
-        :src="mediaStore.getMediaUrl(media.originalPath)"
+        ref="videoRef"
+        :src="videoVisible ? mediaStore.getMediaUrl(media.originalPath) : undefined"
         :data-media-id="media.id"
         :class="{ visible: videoVisible }"
         muted
         loop
         playsinline
         preload="none"
-        @mouseenter="videoVisible = true"
-        @mouseleave="videoVisible = false"
-        @loadeddata="$event.target.play().catch(() => {})"
+        @loadeddata="onVideoReady"
       />
     </div>
     <div v-if="batchMode" class="card-check" @click.stop="emit('toggle-select', media, $event)">
       <AppIcon v-if="selected" name="check" :size="14" />
     </div>
-    <FavoriteButton
-      v-if="!batchMode"
-      v-model="media.isFavorite"
-      :media-id="media.id"
-      variant="card"
-      class="card-fav"
-    />
-    <button v-if="!batchMode" class="card-delete" title="删除" @click.stop="emit('delete', media)">
-      <AppIcon name="trash" :size="14" />
-    </button>
+    <div v-if="!batchMode" class="card-actions">
+      <FavoriteButton
+        v-model="media.isFavorite"
+        :media-id="media.id"
+        variant="card"
+        class="card-fav"
+      />
+      <button class="card-delete" title="删除" @click.stop="emit('delete', media)">
+        <AppIcon name="trash" :size="14" />
+      </button>
+    </div>
     <figcaption class="card-overlay">
       <span class="type-badge">
         <AppIcon :name="media.mediaType === 'VIDEO' ? 'film' : 'image'" :size="13" />
@@ -65,12 +71,12 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
-import { useMediaStore } from '@/stores/media'
+import { ref, computed } from 'vue'
+import { useMediaStore, PLACEHOLDER } from '@/stores/media'
 import AppIcon from '@/components/AppIcon.vue'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 
-defineProps({
+const props = defineProps({
   media: { type: Object, required: true },
   index: { type: Number, required: true },
   batchMode: { type: Boolean, default: false },
@@ -82,7 +88,48 @@ const emit = defineEmits(['open', 'toggle-select', 'delete'])
 
 const mediaStore = useMediaStore()
 const loaded = ref(false)
+const imgFailed = ref(false)
 const videoVisible = ref(false)
+const videoRef = ref(null)
+
+const imgSrc = computed(() => {
+  if (imgFailed.value) return PLACEHOLDER
+  return mediaStore.getMediaUrl(props.media.thumbnailPath)
+})
+
+const mediaAspectStyle = computed(() => {
+  if (props.viewMode === 'grid') return undefined
+  if (props.media.width && props.media.height) {
+    return { aspectRatio: `${props.media.width} / ${props.media.height}` }
+  }
+  return undefined
+})
+
+function onImgError() {
+  imgFailed.value = true
+  loaded.value = true
+}
+
+function startVideoPreview() {
+  if (props.media.mediaType !== 'VIDEO') return
+  videoVisible.value = true
+  videoRef.value?.play().catch(() => {})
+}
+
+function stopVideoPreview() {
+  if (!videoVisible.value) return
+  videoVisible.value = false
+  if (videoRef.value) {
+    videoRef.value.pause()
+    videoRef.value.currentTime = 0
+  }
+}
+
+function onVideoReady(e) {
+  if (videoVisible.value) {
+    e.target.play().catch(() => {})
+  }
+}
 
 function formatDate(dateStr) {
   if (!dateStr) return ''
@@ -99,12 +146,18 @@ function formatDuration(seconds) {
 </script>
 
 <style scoped lang="scss">
-/* 卡片删除按钮 */
-.card-delete {
+/* 右上角悬浮操作组：收藏与删除并排，避免选择器方向导致的重叠 */
+.card-actions {
   position: absolute;
   top: $space-2;
   right: $space-2;
   z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-delete {
   width: 28px;
   height: 28px;
   border-radius: 50%;
@@ -128,24 +181,13 @@ function formatDuration(seconds) {
   }
 }
 
-/* 收藏 + 删除按钮并排 */
 .card-fav {
-  position: absolute;
-  top: $space-2;
-  right: $space-2;
-  z-index: 2;
   opacity: 0;
   transition: $transition-fast;
 
   .media-card:hover &,
   &.filled {
     opacity: 1;
-  }
-
-  /* 删除按钮出现时，收藏按钮左移 */
-  .media-card:hover .card-delete ~ &,
-  &.filled {
-    right: 38px;
   }
 }
 
@@ -159,7 +201,6 @@ function formatDuration(seconds) {
 
   .card-fav {
     opacity: 1;
-    right: 42px;
   }
 
   .card-overlay {
@@ -264,6 +305,12 @@ function formatDuration(seconds) {
   align-items: center;
   gap: $space-4;
   overflow: hidden;
+
+  .card-media {
+    width: 140px;
+    height: 140px;
+    flex-shrink: 0;
+  }
 
   img {
     width: 140px;

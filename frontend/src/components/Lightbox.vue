@@ -53,7 +53,7 @@
               :alt="current.filename"
               class="lb-image"
               :class="{ zoomed: zoomLevel > 1 }"
-              :style="{ transform: `scale(${zoomLevel}) translate(${panX.value / zoomLevel}px, ${panY.value / zoomLevel}px)` }"
+              :style="{ transform: `scale(${zoomLevel}) translate(${panX / zoomLevel}px, ${panY / zoomLevel}px)` }"
               draggable="false"
               @click="onImageClick"
               @wheel="onWheel"
@@ -70,7 +70,7 @@
               autoplay
               :key="current.id"
             />
-            <div v-if="slideshow" class="lb-progress" :style="{ '--lb-dur': SLIDESHOW_MS + 'ms' }" :key="`p-${index}-${slideshow}`" />
+            <div v-if="slideshow && settingsStore.prefs.showProgress" class="lb-progress" :style="{ '--lb-dur': SLIDESHOW_MS + 'ms' }" :key="`p-${index}-${slideshow}`" />
           </figure>
 
           <!-- 缩放指示器 -->
@@ -115,9 +115,11 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
+import { useSettingsStore } from '@/stores/settings'
+import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 
@@ -130,6 +132,8 @@ const emit = defineEmits(['update:modelValue', 'update:index', 'close', 'favorit
 
 const router = useRouter()
 const mediaStore = useMediaStore()
+const settingsStore = useSettingsStore()
+const toast = useToast()
 
 const visible = ref(props.modelValue)
 const slideshow = ref(false)
@@ -139,7 +143,9 @@ const panX = ref(0)
 const panY = ref(0)
 let timer = null
 let isPanning = false
+let didPan = false
 let panStart = { x: 0, y: 0 }
+let panOrigin = { x: 0, y: 0 }
 const touchStart = ref({ x: 0, y: 0 })
 const touchDelta = ref(0)
 const isSwiping = ref(false)
@@ -161,6 +167,10 @@ watch(() => props.modelValue, (v) => {
   if (v) {
     document.body.style.overflow = 'hidden'
     window.addEventListener('keydown', onKey)
+    if (settingsStore.prefs.autoplay && props.items.length > 1) {
+      slideshow.value = true
+      startSlideshow()
+    }
   } else {
     teardown()
   }
@@ -170,6 +180,10 @@ onMounted(() => {
   if (visible.value) {
     document.body.style.overflow = 'hidden'
     window.addEventListener('keydown', onKey)
+    if (settingsStore.prefs.autoplay && props.items.length > 1) {
+      slideshow.value = true
+      startSlideshow()
+    }
   }
 })
 
@@ -179,6 +193,7 @@ onBeforeUnmount(() => {
 })
 
 function teardown() {
+  slideshow.value = false
   stopSlideshow()
   document.body.style.overflow = ''
   window.removeEventListener('keydown', onKey)
@@ -186,8 +201,15 @@ function teardown() {
 
 function onKey(e) {
   if (!visible.value) return
-  if (e.key === 'Escape') close()
-  else if (e.key === 'ArrowLeft') prev()
+  const tag = e.target?.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+  if (e.key === 'Escape') {
+    close()
+    return
+  }
+  // 焦点在视频控件上时保留原生播放/快进快捷键
+  if (tag === 'VIDEO' && (e.key === ' ' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return
+  if (e.key === 'ArrowLeft') prev()
   else if (e.key === 'ArrowRight') next()
   else if (e.key === ' ') { e.preventDefault(); toggleSlideshow() }
   else if (e.key === '+' || e.key === '=') zoomBy(0.3)
@@ -234,9 +256,9 @@ function copyCurrentLink() {
   if (!current.value) return
   const url = `${window.location.origin}/media/${current.value.id}`
   navigator.clipboard.writeText(url).then(() => {
-    // 成功复制，静默处理
+    toast.success('已复制详情链接')
   }).catch(() => {
-    // 静默失败
+    toast.error('复制失败，请手动复制地址栏')
   })
 }
 
@@ -283,6 +305,10 @@ function formatDuration(seconds) {
 
 // ===== 图片缩放/平移 =====
 function onImageClick() {
+  if (didPan) {
+    didPan = false
+    return
+  }
   if (zoomLevel.value > 1) {
     resetZoom()
   } else {
@@ -303,12 +329,17 @@ function onWheel(e) {
 function onPointerDown(e) {
   if (zoomLevel.value <= 1) return
   isPanning = true
+  didPan = false
+  panOrigin = { x: e.clientX, y: e.clientY }
   panStart = { x: e.clientX - panX.value, y: e.clientY - panY.value }
   e.target.setPointerCapture?.(e.pointerId)
 }
 
 function onPointerMove(e) {
   if (!isPanning) return
+  if (Math.hypot(e.clientX - panOrigin.x, e.clientY - panOrigin.y) > 4) {
+    didPan = true
+  }
   panX.value = e.clientX - panStart.x
   panY.value = e.clientY - panStart.y
 }
@@ -609,6 +640,7 @@ watch(() => props.index, resetZoom)
 }
 
 .lb-thumb {
+  position: relative;
   width: 64px;
   height: 44px;
   flex-shrink: 0;

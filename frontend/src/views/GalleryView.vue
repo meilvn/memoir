@@ -553,7 +553,7 @@ async function executeDelete() {
   text-underline-offset: 3px;
 
   &:hover {
-    color: $primary-dark;
+    color: var(--primary-dark);
   }
 }
 

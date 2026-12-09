@@ -43,9 +43,9 @@ watch(
   align-items: center;
   gap: $space-2;
   padding: $space-2 $space-4;
-  background: #fdf6e3;
-  border-bottom: 1px solid #f0e0b8;
-  color: #8a6d3b;
+  background: color-mix(in srgb, var(--warning) 10%, var(--bg-card));
+  border-bottom: 1px solid color-mix(in srgb, var(--warning) 26%, var(--border));
+  color: var(--warning);
   font-size: $text-xs;
 }
 
@@ -53,7 +53,7 @@ watch(
   flex: 1;
   strong {
     font-weight: 600;
-    color: #7a5c26;
+    color: var(--text-primary);
   }
 }
 

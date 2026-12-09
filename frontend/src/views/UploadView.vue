@@ -54,7 +54,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
 import { useToast } from 'vue-toastification'
@@ -82,27 +82,37 @@ function triggerInput() {
 }
 
 function isImage(file) {
-  return file.type.startsWith('image/')
+  return (file.type || '').startsWith('image/')
 }
 
-function readFile(file) {
-  return new Promise((resolve) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve({ ...file, preview: reader.result })
-    reader.onerror = () => resolve({ ...file, preview: '' })
-    reader.readAsDataURL(file)
-  })
+function wrapFile(file) {
+  return {
+    file,
+    name: file.name,
+    size: file.size,
+    type: file.type || '',
+    preview: URL.createObjectURL(file),
+  }
 }
 
-async function addFiles(list) {
+function revokePreview(item) {
+  if (item?.preview?.startsWith('blob:')) {
+    URL.revokeObjectURL(item.preview)
+  }
+}
+
+function addFiles(list) {
   error.value = ''
   const remaining = MAX_COUNT - files.value.length
   if (remaining <= 0) {
     error.value = `最多上传 ${MAX_COUNT} 个文件`
     return
   }
-  const toAdd = Array.from(list).slice(0, remaining)
-  const items = await Promise.all(toAdd.map(readFile))
+  const incoming = Array.from(list)
+  if (incoming.length > remaining) {
+    error.value = `单次最多 ${MAX_COUNT} 个文件，已截取前 ${remaining} 个`
+  }
+  const items = incoming.slice(0, remaining).map(wrapFile)
   files.value.push(...items)
 }
 
@@ -117,10 +127,12 @@ function onSelect(e) {
 }
 
 function removeFile(i) {
-  files.value.splice(i, 1)
+  const [removed] = files.value.splice(i, 1)
+  revokePreview(removed)
 }
 
 function clearAll() {
+  files.value.forEach(revokePreview)
   files.value = []
   error.value = ''
 }
@@ -133,21 +145,32 @@ async function submit() {
   let ok = 0
   let fail = 0
   const valid = files.value.filter((f) => f.size <= MAX_SIZE)
+  const failedItems = []
   for (let i = 0; i < valid.length; i++) {
     try {
-      await mediaStore.uploadMedia(valid[i])
+      await mediaStore.uploadMedia(valid[i].file)
       ok++
+      revokePreview(valid[i])
     } catch {
       fail++
+      failedItems.push(valid[i])
     }
     progress.value = Math.round(((i + 1) / valid.length) * 100)
   }
   uploading.value = false
   if (ok) toast.success(`成功上传 ${ok} 个文件`)
-  if (fail) toast.error(`${fail} 个文件上传失败`)
-  files.value = []
+  if (fail) {
+    toast.error(`${fail} 个文件上传失败，可保留重试`)
+    files.value = failedItems
+    return
+  }
+  clearAll()
   router.push('/gallery')
 }
+
+onBeforeUnmount(() => {
+  files.value.forEach(revokePreview)
+})
 </script>
 
 <style scoped lang="scss">

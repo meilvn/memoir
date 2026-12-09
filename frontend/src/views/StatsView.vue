@@ -7,7 +7,9 @@
     </header>
 
     <div v-if="loading" class="stats-loading">
-      <SkeletonCard v-for="n in 4" :key="n" variant="default" height="108px" />
+      <div v-for="n in 4" :key="n" class="tile-skeleton">
+        <SkeletonCard variant="default" show-text show-subtitle height="108px" title-width="45%" subtitle-width="65%" />
+      </div>
     </div>
 
     <template v-else-if="stats.total">
@@ -52,15 +54,27 @@
         <div v-reveal="0" class="insight-card">
           <span class="insight-icon"><AppIcon name="calendar" :size="16" /></span>
           <p class="insight-label">记录跨度</p>
-          <p class="insight-value serif">{{ stats.span.from }} – {{ stats.span.to }}</p>
-          <p class="insight-note">连续 {{ stats.span.to - stats.span.from + 1 }} 年的家庭记忆</p>
+          <template v-if="stats.span">
+            <p class="insight-value serif">{{ stats.span.from }} – {{ stats.span.to }}</p>
+            <p class="insight-note">连续 {{ stats.span.to - stats.span.from + 1 }} 年的家庭记忆</p>
+          </template>
+          <template v-else>
+            <p class="insight-value serif">—</p>
+            <p class="insight-note">暂无年份跨度记录</p>
+          </template>
         </div>
 
         <div v-reveal="70" class="insight-card">
           <span class="insight-icon"><AppIcon name="clock" :size="16" /></span>
           <p class="insight-label">最常记录的月份</p>
-          <p class="insight-value serif">{{ stats.busiestMonth.month }} 月</p>
-          <p class="insight-note">共有 {{ stats.busiestMonth.count }} 条回忆落在这个月</p>
+          <template v-if="stats.busiestMonth">
+            <p class="insight-value serif">{{ stats.busiestMonth.month }} 月</p>
+            <p class="insight-note">共有 {{ stats.busiestMonth.count }} 条回忆落在这个月</p>
+          </template>
+          <template v-else>
+            <p class="insight-value serif">—</p>
+            <p class="insight-note">暂无月份分布数据</p>
+          </template>
         </div>
 
         <div v-reveal="140" class="insight-card">
@@ -99,7 +113,7 @@
     <div v-else class="empty-state">
       <div class="empty-icon"><AppIcon name="chart" :size="26" /></div>
       <p>还没有足够的回忆来生成洞察</p>
-      <router-link to="/gallery" class="btn btn-primary">去上传第一张照片</router-link>
+      <router-link to="/upload" class="btn btn-primary">去上传第一张照片</router-link>
     </div>
   </div>
 </template>
@@ -211,6 +225,12 @@ function goYear(year) {
   @media (max-width: $bp-mobile) {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+
+.tile-skeleton {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: $radius-md;
 }
 
 /* ===== 核心数字 ===== */

@@ -135,7 +135,6 @@ function onUpload(e) {
 }
 
 function onDateChange() {
-  showDateFilter.value = false
   emit('date-change')
 }
 </script>
@@ -189,7 +188,7 @@ function onDateChange() {
   box-shadow: 0 2px 8px rgba(var(--primary-rgb), 0.25);
 
   &:hover {
-    background: $primary-dark;
+    background: var(--primary-dark);
     box-shadow: 0 4px 12px rgba(var(--primary-rgb), 0.35);
     transform: translateY(-1px);
   }
@@ -406,6 +405,7 @@ function onDateChange() {
   border-radius: $radius-sm;
   background: var(--bg-warm);
   color: var(--text-primary);
+  color-scheme: light dark;
   font-family: inherit;
   font-size: $text-sm;
 

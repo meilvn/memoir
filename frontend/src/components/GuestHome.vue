@@ -221,12 +221,12 @@ import AppIcon from '@/components/AppIcon.vue'
   }
 
   &.btn-primary {
-    background: var(--primary);
+    background: var(--primary-dark);
     color: #fff;
     box-shadow: 0 8px 18px rgba(var(--primary-rgb), 0.25);
 
     &:hover {
-      background: var(--primary-dark);
+      background: var(--primary);
       transform: translateY(-1px);
     }
   }
@@ -288,7 +288,7 @@ import AppIcon from '@/components/AppIcon.vue'
   height: 240px;
   top: -80px;
   right: 10%;
-  background: #E8C9B8;
+  background: rgba(var(--primary-rgb), 0.28);
 }
 
 .orb-b {
@@ -296,7 +296,7 @@ import AppIcon from '@/components/AppIcon.vue'
   height: 180px;
   bottom: -70px;
   left: 4%;
-  background: #F0D9C8;
+  background: rgba(var(--primary-rgb), 0.2);
 }
 
 .hero-grid {
@@ -363,10 +363,11 @@ import AppIcon from '@/components/AppIcon.vue'
 
 .polaroid {
   position: absolute;
-  background: #fff;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
   padding: 10px 10px 40px;
   border-radius: 4px;
-  box-shadow: 0 24px 52px rgba(45, 42, 38, 0.16), 0 5px 12px rgba(45, 42, 38, 0.07);
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.16), 0 5px 12px rgba(0, 0, 0, 0.08);
 
   .photo {
     aspect-ratio: 3 / 4;

@@ -370,13 +370,22 @@ async function handleLogin() {
 
 <style scoped lang="scss">
 .login-page {
+  --login-bg: #e8cdb5;
+  --login-panel: #f5e9dc;
+  --login-ink: #5a3826;
+  --login-link: rgba(90, 56, 38, 0.72);
+  --login-cta-bg: #1a1a1a;
+  --login-cta-text: #ffffff;
+  --login-cta-border: #1a1a1a;
+  --login-shadow: rgba(90, 45, 20, 0.35);
+
   position: fixed;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 32px;
-  background: #e8cdb5;
+  background: var(--login-bg);
   /* 移动端关键：原来 overflow: hidden 会在小屏/键盘弹出时把登录按钮挤出可视区且无法滚动，
    * 导致「点不到登录按钮」。改为允许纵向滚动，并用 dvh 适配地址栏收放。
    */
@@ -385,6 +394,17 @@ async function handleLogin() {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   z-index: 100;
+}
+
+:global([data-theme="dark"]) .login-page {
+  --login-bg: #181411;
+  --login-panel: #27201b;
+  --login-ink: #f3ebe2;
+  --login-link: rgba(243, 235, 226, 0.72);
+  --login-cta-bg: var(--primary-dark);
+  --login-cta-text: #ffffff;
+  --login-cta-border: var(--primary);
+  --login-shadow: rgba(0, 0, 0, 0.55);
 }
 
 /* 水流般的多层色块 */
@@ -463,7 +483,7 @@ async function handleLogin() {
   grid-template-columns: 1fr 1fr;
   border-radius: 24px;
   overflow: hidden;
-  box-shadow: 0 30px 80px rgba(90, 45, 20, 0.35);
+  box-shadow: 0 30px 80px var(--login-shadow);
 }
 
 .login-particles {
@@ -478,7 +498,7 @@ async function handleLogin() {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  background: #f5e9dc;
+  background: var(--login-panel);
   padding: 40px 48px;
   overflow: hidden;
 
@@ -521,7 +541,7 @@ async function handleLogin() {
   gap: 10px;
   font-size: 16px;
   font-weight: 600;
-  color: #5a3826;
+  color: var(--login-ink);
 }
 
 .characters-wrapper {
@@ -646,7 +666,7 @@ async function handleLogin() {
   display: flex;
   gap: 28px;
   font-size: 13px;
-  color: rgba(90, 56, 38, 0.7);
+  color: var(--login-link);
 }
 
 @keyframes gradient-flow {
@@ -749,9 +769,9 @@ async function handleLogin() {
   width: 100%;
   height: 50px;
   border-radius: 25px;
-  border: 1.5px solid var(--text-primary);
-  background: var(--text-primary);
-  color: #fff;
+  border: 1.5px solid var(--login-cta-border);
+  background: var(--login-cta-bg);
+  color: var(--login-cta-text);
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;

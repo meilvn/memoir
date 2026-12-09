@@ -1,6 +1,6 @@
 <template>
   <div class="skeleton-card" :class="[variant, { rounded: rounded }]" :style="{ height }">
-    <div v-if="variant === 'media'" class="skeleton-media" />
+    <div v-if="variant === 'media' || !showText" class="skeleton-media" />
     <div v-if="showText" class="skeleton-body">
       <div class="skeleton-line skeleton" :style="{ width: titleWidth }" />
       <div v-if="showSubtitle" class="skeleton-line skeleton subtitle" :style="{ width: subtitleWidth }" />
@@ -35,7 +35,7 @@ defineProps({
 .skeleton-media {
   flex: 1;
   min-height: 0;
-  background: linear-gradient(90deg, var(--bg-light) 25%, color-mix(in srgb, var(--bg-light) 90%, white) 50%, var(--bg-light) 75%);
+  background: linear-gradient(90deg, var(--bg-light) 25%, color-mix(in srgb, var(--bg-light) 84%, var(--text-muted)) 50%, var(--bg-light) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
   border-radius: $radius-sm;

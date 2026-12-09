@@ -45,7 +45,7 @@
             <p class="setting-desc">在灯箱中打开图片时自动轮播</p>
           </div>
           <label class="toggle">
-            <input v-model="prefs.autoplay" type="checkbox" @change="savePrefs" />
+            <input v-model="settingsStore.prefs.autoplay" type="checkbox" @change="onPrefsChange" />
             <span class="toggle-slider"></span>
           </label>
         </div>
@@ -55,7 +55,7 @@
             <p class="setting-desc">幻灯片播放时显示倒计时进度</p>
           </div>
           <label class="toggle">
-            <input v-model="prefs.showProgress" type="checkbox" @change="savePrefs" />
+            <input v-model="settingsStore.prefs.showProgress" type="checkbox" @change="onPrefsChange" />
             <span class="toggle-slider"></span>
           </label>
         </div>
@@ -65,7 +65,7 @@
             <p class="setting-desc">页面切换和元素入场动画</p>
           </div>
           <label class="toggle">
-            <input v-model="prefs.animations" type="checkbox" @change="savePrefs" />
+            <input v-model="settingsStore.prefs.animations" type="checkbox" @change="onPrefsChange" />
             <span class="toggle-slider"></span>
           </label>
         </div>
@@ -131,7 +131,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
@@ -207,33 +207,20 @@ async function handleChangePassword({ currentPassword, newPassword }) {
   }
 }
 
-const roleLabel = {
+const roleLabel = computed(() => ({
   ADMIN: '管理员',
   USER: '普通用户',
-}[authStore.user?.role] || '用户'
-
-const prefs = reactive({
-  autoplay: true,
-  showProgress: true,
-  animations: true,
-})
+}[authStore.user?.role] || '用户'))
 
 onMounted(() => {
-  try {
-    const saved = JSON.parse(localStorage.getItem('memoir-prefs') || '{}')
-    Object.assign(prefs, saved)
-  } catch {
-    // ignore
-  }
-
   // 确保用户信息已加载
   if (!authStore.user && authStore.isLoggedIn) {
     authStore.fetchMe().catch(() => {})
   }
 })
 
-function savePrefs() {
-  localStorage.setItem('memoir-prefs', JSON.stringify(prefs))
+function onPrefsChange() {
+  settingsStore.savePrefs()
   toast.success('偏好已保存')
 }
 
@@ -358,7 +345,7 @@ function handleLogout() {
   font-weight: 500;
 
   &.online {
-    background: rgba(var(--success), 0.12);
+    background: rgba(var(--success-rgb), 0.12);
     color: var(--success);
 
     &::before {

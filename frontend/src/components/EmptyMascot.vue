@@ -35,7 +35,7 @@ defineProps({
 })
 </script>
 
-<style scoped>
+<style scoped lang="scss">
 .empty-mascot {
   position: relative;
   width: 110px;

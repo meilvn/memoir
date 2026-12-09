@@ -346,7 +346,7 @@ async function executeDelete() {
   overflow: hidden;
   box-shadow: $shadow-lg;
   margin-bottom: $space-5;
-  background: $bg-ink;
+  background: #181512;
 
   img, video {
     width: 100%;

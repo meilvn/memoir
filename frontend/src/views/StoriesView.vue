@@ -65,6 +65,12 @@
       </div>
     </div>
 
+    <div v-else-if="loadError" class="empty-state">
+      <EmptyMascot pose="book"><AppIcon name="book" :size="18" /></EmptyMascot>
+      <p>故事加载失败，请检查网络连接后重试</p>
+      <button class="btn btn-primary" @click="loadStories">重新加载</button>
+    </div>
+
     <div v-else class="empty-state">
       <EmptyMascot pose="book"><AppIcon name="book" :size="18" /></EmptyMascot>
       <p>还没有故事，选一张照片写下回忆吧！</p>
@@ -149,6 +155,7 @@ const toast = useToast()
 
 const stories = ref([])
 const loading = ref(false)
+const loadError = ref(false)
 const deleteDialogOpen = ref(false)
 const storyToDelete = ref(null)
 
@@ -282,16 +289,20 @@ function removeExtra(index) {
   editingStory.value?.extraMedias?.splice(index, 1)
 }
 
-onMounted(async () => {
+async function loadStories() {
   loading.value = true
+  loadError.value = false
   try {
     stories.value = await notesApi.findMy()
   } catch {
-    // handle error
+    loadError.value = true
+    toast.error('故事加载失败，请稍后重试')
   } finally {
     loading.value = false
   }
-})
+}
+
+onMounted(loadStories)
 
 function goDetail(mediaId) {
   router.push(`/media/${mediaId}`)

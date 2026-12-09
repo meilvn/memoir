@@ -362,7 +362,7 @@ function toEndOfDay(d) {
   letter-spacing: 0.04em;
 
   &.post {
-    background: rgba(var(--primary), 0.12);
+    background: rgba(var(--primary-rgb), 0.12);
     color: var(--primary-text);
   }
   &.patch {
@@ -370,7 +370,7 @@ function toEndOfDay(d) {
     color: #b8860b;
   }
   &.delete {
-    background: rgba(var(--error), 0.12);
+    background: rgba(var(--error-rgb), 0.12);
     color: var(--error);
   }
   &.get {
@@ -387,11 +387,11 @@ function toEndOfDay(d) {
   font-weight: 600;
 
   &.ok {
-    background: rgba(var(--success), 0.12);
+    background: rgba(var(--success-rgb), 0.12);
     color: var(--success);
   }
   &.fail {
-    background: rgba(var(--error), 0.12);
+    background: rgba(var(--error-rgb), 0.12);
     color: var(--error);
   }
 }

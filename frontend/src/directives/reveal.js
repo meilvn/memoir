@@ -28,10 +28,20 @@ const observer =
       )
     : null
 
+function animationsDisabled() {
+  if (typeof document !== 'undefined' && document.documentElement.getAttribute('data-animations') === 'off') {
+    return true
+  }
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    return true
+  }
+  return false
+}
+
 export const vReveal = {
   mounted(el, binding) {
-    if (!observer) {
-      return // 无 IO 支持时直接显示
+    if (!observer || animationsDisabled()) {
+      return // 无 IO 支持或关闭动效时直接显示
     }
     el.style.opacity = '0'
     el.dataset.revealDelay = String(binding.value ?? 0)
@@ -45,6 +55,10 @@ export const vReveal = {
 // 数字滚动动画（统计页用）：从 0 滚动到目标值
 export function countUp(el, target, duration = 1200) {
   if (!el) return
+  if (animationsDisabled()) {
+    el.textContent = Math.round(target).toLocaleString('zh-CN')
+    return
+  }
   const obj = { value: 0 }
   animate(obj, {
     value: target,
