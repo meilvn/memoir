@@ -68,6 +68,22 @@ export class FamiliesService {
     return rows
   }
 
+  /** 我所在的家庭组及成员；未加入或组已解散时返回空 */
+  async getMyFamily(userId: string) {
+    const user = await this.users.findOne({
+      where: { id: userId },
+      select: { id: true, currentFamilyId: true },
+    })
+    const familyId = user?.currentFamilyId
+    if (!familyId) return { family: null, members: [] }
+
+    const family = await this.families.findOne({ where: { id: familyId } })
+    if (!family) return { family: null, members: [] }
+
+    const members = await this.listMembers(familyId)
+    return { family, members }
+  }
+
   async create(dto: CreateFamilyDto, currentUserId: string) {
     const ownerId = dto.ownerId || currentUserId
 

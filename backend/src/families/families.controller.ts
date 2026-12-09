@@ -5,52 +5,64 @@ import { Roles } from '@common/decorators/roles.decorator'
 import { AuditLog } from '@common/decorators/audit-log.decorator'
 import { CurrentUser } from '@common/decorators/current-user.decorator'
 
-/** 家庭组管理，全部接口仅管理员可用 */
+/** 管理类接口仅管理员；/me 为登录成员只读自己所在的家庭组 */
 @Controller('families')
-@Roles('ADMIN')
 export class FamiliesController {
   constructor(private readonly familiesService: FamiliesService) {}
 
+  @Get('me')
+  getMyFamily(@CurrentUser() user: any) {
+    return this.familiesService.getMyFamily(user.sub)
+  }
+
   @Get()
+  @Roles('ADMIN')
   findAll() {
     return this.familiesService.findAll()
   }
 
   @Get(':id')
+  @Roles('ADMIN')
   findOne(@Param('id') id: string) {
     return this.familiesService.findOne(id)
   }
 
   @Get(':id/members')
+  @Roles('ADMIN')
   listMembers(@Param('id') id: string) {
     return this.familiesService.listMembers(id)
   }
 
   @Post()
+  @Roles('ADMIN')
   @AuditLog('family', 'create')
   create(@Body() dto: CreateFamilyDto, @CurrentUser() user: any) {
     return this.familiesService.create(dto, user.sub)
   }
 
   @Patch(':id')
+  @Roles('ADMIN')
   @AuditLog('family', 'update')
   update(@Param('id') id: string, @Body() dto: UpdateFamilyDto) {
     return this.familiesService.update(id, dto)
   }
 
   @Post(':id/members')
+  @Roles('ADMIN')
   @AuditLog('family', 'add_member')
   addMember(@Param('id') id: string, @Body() dto: AddMemberDto) {
     return this.familiesService.addMember(id, dto.userId)
   }
 
   @Delete(':id/members/:userId')
+  @Roles('ADMIN')
   @AuditLog('family', 'remove_member')
   removeMember(@Param('id') id: string, @Param('userId') userId: string) {
     return this.familiesService.removeMember(id, userId)
   }
 
   @Delete(':id')
+  @Roles('ADMIN')
   @AuditLog('family', 'delete')
   remove(@Param('id') id: string) {
     return this.familiesService.remove(id)

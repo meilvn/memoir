@@ -80,6 +80,43 @@
       </div>
     </section>
 
+    <!-- 家庭组 -->
+    <section class="settings-section">
+      <h2 class="section-title"><AppIcon name="home" :size="16" />家庭组</h2>
+      <div v-if="myFamily?.family" class="settings-card card">
+        <div class="family-head">
+          <p class="family-name">{{ myFamily.family.name }}</p>
+          <span class="family-count">{{ myFamily.members.length }} 位成员</span>
+        </div>
+        <div class="member-list">
+          <div v-for="m in myFamily.members" :key="m.userId" class="member">
+            <div class="member-avatar">
+              <img v-if="memberAvatarUrl(m)" :src="memberAvatarUrl(m)" :alt="memberName(m)" />
+              <span v-else>{{ memberInitial(m) }}</span>
+            </div>
+            <div class="member-info">
+              <p class="member-name">
+                {{ memberName(m) }}
+                <span v-if="m.userId === authStore.user?.id" class="me-tag">我</span>
+              </p>
+              <p class="member-sub">{{ memberSub(m) }}</p>
+            </div>
+            <span
+              class="role-tag"
+              :class="m.role === 'OWNER' ? 'role-owner' : 'role-member'"
+            >
+              {{ memberRoleLabel(m.role) }}
+            </span>
+          </div>
+        </div>
+      </div>
+      <div v-else-if="!familyLoading" class="settings-card card empty-card">
+        <div class="empty-icon"><AppIcon name="home" :size="24" /></div>
+        <p class="empty-title">你还没有加入家庭组</p>
+        <p class="empty-desc">加入家庭组后，可以和家人共享照片、故事和相册；加入需要由管理员在后台邀请。</p>
+      </div>
+    </section>
+
     <!-- 偏好设置 -->
     <section class="settings-section">
       <h2 class="section-title"><AppIcon name="sliders" :size="16" />偏好设置</h2>
@@ -181,8 +218,8 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
 import { useToast } from 'vue-toastification'
-import { usersApi } from '@/api'
-import { useSignedUrl } from '@/composables/useSignedUrl'
+import { usersApi, familiesApi, API_BASE, peekSignedUrl } from '@/api'
+import { useSignedUrl, prefetchSignedUrls, signOne } from '@/composables/useSignedUrl'
 import AppIcon from '@/components/AppIcon.vue'
 import ChangePasswordModal from '@/components/ChangePasswordModal.vue'
 
@@ -293,6 +330,51 @@ async function handleChangePassword({ currentPassword, newPassword }) {
   }
 }
 
+// ===== 家庭组 =====
+const myFamily = ref(null)
+const familyLoading = ref(false)
+const familySigned = ref(0)
+
+function memberName(m) {
+  return m.nickname || m.username || '用户'
+}
+function memberInitial(m) {
+  return (memberName(m)[0] || 'U').toUpperCase()
+}
+function memberRoleLabel(role) {
+  return role === 'OWNER' ? '创建者' : '成员'
+}
+function memberSub(m) {
+  return m.role === 'OWNER' ? '创建这个家庭组' : '家庭成员'
+}
+function memberAvatarUrl(m) {
+  void familySigned.value
+  const p = m?.avatarUrl
+  if (!p) return ''
+  if (/^https?:\/\//i.test(p)) return p
+  const hit = peekSignedUrl(p)
+  if (hit) return `${API_BASE}${hit}`
+  signOne(p).then((s) => { if (s) familySigned.value++ })
+  return ''
+}
+
+async function loadMyFamily() {
+  familyLoading.value = true
+  try {
+    const data = await familiesApi.getMyFamily()
+    myFamily.value = data || { family: null, members: [] }
+    const paths = (myFamily.value.members || []).map((x) => x.avatarUrl).filter(Boolean)
+    if (paths.length) {
+      await prefetchSignedUrls(paths)
+      familySigned.value++
+    }
+  } catch {
+    myFamily.value = { family: null, members: [] }
+  } finally {
+    familyLoading.value = false
+  }
+}
+
 const roleLabel = computed(() => ({
   ADMIN: '管理员',
   USER: '普通用户',
@@ -303,6 +385,7 @@ onMounted(() => {
   if (!authStore.user && authStore.isLoggedIn) {
     authStore.fetchMe().catch(() => {})
   }
+  loadMyFamily()
 })
 
 function onPrefsChange() {
@@ -601,6 +684,132 @@ function handleLogout() {
   font-weight: 500;
 }
 
+/* ===== 家庭组 ===== */
+.family-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: $space-4 $space-5 $space-3;
+}
+
+.family-name {
+  font-size: $text-lg;
+  font-weight: 600;
+}
+
+.family-count {
+  font-size: $text-xs;
+  color: var(--primary-text);
+  background: $primary-soft;
+  padding: 3px 10px;
+  border-radius: $radius-full;
+  font-weight: 500;
+}
+
+.member-list {
+  padding-bottom: $space-2;
+}
+
+.member {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: $space-3 $space-5;
+  border-top: 1px solid var(--border);
+}
+
+.member-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--primary);
+  color: #fff;
+  font-size: $text-base;
+  font-weight: 600;
+  flex-shrink: 0;
+  overflow: hidden;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.member-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.member-name {
+  font-size: $text-base;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.me-tag {
+  font-size: $text-xs;
+  color: var(--primary-text);
+  background: $primary-soft;
+  padding: 1px 8px;
+  border-radius: $radius-full;
+}
+
+.member-sub {
+  font-size: $text-xs;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.role-tag {
+  font-size: $text-xs;
+  padding: 3px 10px;
+  border-radius: $radius-full;
+  font-weight: 500;
+}
+
+.role-owner {
+  background: $primary-soft;
+  color: var(--primary-text);
+}
+
+.role-member {
+  background: var(--bg-light);
+  color: var(--text-secondary);
+}
+
+.empty-card {
+  padding: $space-5;
+  text-align: center;
+}
+
+.empty-icon {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto $space-3;
+  border-radius: 50%;
+  background: var(--bg-light);
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.empty-title {
+  font-size: $text-base;
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+
+.empty-desc {
+  font-size: $text-sm;
+  color: var(--text-muted);
+  line-height: 1.7;
+}
+
 .theme-switch {
   display: inline-flex;
   padding: 3px;
@@ -640,7 +849,10 @@ function handleLogout() {
   }
 
   .setting-item,
-  .profile-row {
+  .profile-row,
+  .member,
+  .family-head,
+  .empty-card {
     padding: $space-3 $space-4;
   }
 

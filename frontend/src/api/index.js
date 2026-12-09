@@ -103,11 +103,12 @@ export const authApi = {
   resetPassword: (data) => api.post('/auth/reset-password', data),
 }
 
-// 家庭组管理（仅管理员）
+// 家庭组管理（管理接口仅管理员；getMyFamily 登录成员只读自己所在组）
 export const familiesApi = {
   getAll: () => api.get('/families'),
   getOne: (id) => api.get(`/families/${id}`),
   getMembers: (id) => api.get(`/families/${id}/members`),
+  getMyFamily: () => api.get('/families/me'),
   create: (data) => api.post('/families', data),
   update: (id, data) => api.patch(`/families/${id}`, data),
   addMember: (id, userId) => api.post(`/families/${id}/members`, { userId }),
