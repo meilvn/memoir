@@ -338,7 +338,7 @@ async function executeDelete() {
 .media-detail-page {
   max-width: 1000px;
   margin: 0 auto;
-  padding: $space-6 $space-5 $space-8;
+  padding: 0 0 $space-8;
 }
 
 .media-preview {

@@ -528,7 +528,7 @@ img {
 .scroll-top {
   position: fixed;
   bottom: $space-5;
-  right: $space-5;
+  right: 96px;
   width: 42px;
   height: 42px;
   border-radius: 50%;
@@ -600,6 +600,11 @@ img {
   // 为固定在底部的手机 Tab 留出占位，避免内容被遮挡
   .app-wrapper {
     padding-bottom: 64px;
+  }
+
+  // 手机端小陶为底部抽屉，回到顶部按钮恢复贴右下角
+  .scroll-top {
+    right: $space-5;
   }
 }
 

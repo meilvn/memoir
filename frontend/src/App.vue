@@ -20,6 +20,7 @@
       :panel-open="chatOpen"
       :external-state="petState"
       @activate="toggleChat"
+      @move="onPetMove"
     />
     <XiaoTaoChat
       v-if="showNavbar"
@@ -68,6 +69,11 @@ function toggleChat(payload) {
   }
   chatAnchor.value = payload || mascotRef.value?.getAnchor?.() || { x: 0, y: 0 }
   chatOpen.value = true
+}
+
+// 拖拽小陶后同步锚点，面板跟着重新贴合，避免停在原地脱节
+function onPetMove(pos) {
+  chatAnchor.value = pos || { x: 0, y: 0 }
 }
 
 // 路由切换时收起面板：否则跳转后旧对话会浮在新页面上，语境外露
@@ -174,7 +180,6 @@ html {
 
 .main-content {
   flex: 1;
-  min-height: calc(100vh - 64px - 48px);
 }
 
 /* Toast 旁的小陶表情 */

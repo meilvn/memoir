@@ -215,7 +215,7 @@ function formatDuration(seconds) {
 .timeline-page {
   max-width: 900px;
   margin: 0 auto;
-  padding: $space-6 $space-5 $space-8;
+  padding: 0 0 $space-8;
 }
 
 .page-head {

@@ -150,7 +150,7 @@ function goDetail(id) {
 .albums-page {
   max-width: 1100px;
   margin: 0 auto;
-  padding: $space-6 $space-5 $space-8;
+  padding: 0 0 $space-8;
 }
 
 .page-head {

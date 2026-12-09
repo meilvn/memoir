@@ -223,7 +223,7 @@ const draft = ref('')
 const thinking = ref(false)
 const isNarrow = ref(false)
 // 内联定位（left / bottom / --xt-bottom），由 placePanel 计算后注入 :style
-const panelPos = ref({ bottom: '', '--xt-bottom': '140px' })
+const panelPos = ref({ top: '', bottom: '', '--xt-bottom': '140px' })
 
 // 本地缓存按用户隔离
 const currentUserId = computed(() => authStore.user?.id || '')
@@ -258,8 +258,10 @@ const EDGE_MARGIN = 16
 const PET_W = 64
 const PET_H = 70
 const PANEL_W = 340
+// 面板可用高度低于该阈值时，判定上方空间不足，翻到小陶下方
+const PANEL_MIN_SPACE = 320
 
-/** 计算面板位置：贴小陶上方，水平居中并钳制在视口内 */
+/** 计算面板位置：默认贴小陶上方；上方空间不足时翻到下方，避免被视口顶边裁切 */
 function placePanel() {
   const width = window.innerWidth
   const height = window.innerHeight
@@ -277,15 +279,30 @@ function placePanel() {
     // 小屏交给 CSS（.is-narrow）：删掉内联 left/right，避免内联声明压住 CSS 边距
     delete panelPos.value.left
     delete panelPos.value.right
+    panelPos.value.top = ''
     panelPos.value.bottom = ''
     panelPos.value['--xt-bottom'] = `${Math.round(88 + PET_GAP)}px`
     return
   }
 
-  // 面板底边 = 小陶头顶再往上 PET_GAP
-  const bottomPx = Math.round(height - petTop + PET_GAP)
-  panelPos.value.bottom = `${bottomPx}px`
-  panelPos.value['--xt-bottom'] = `${bottomPx}px`
+  // 上方空间（小陶头顶到视口顶）与下方空间（小陶脚底到视口底）
+  const aboveSpace = petTop
+  const belowSpace = height - petTop - PET_H
+  const placeBelow = aboveSpace < PANEL_MIN_SPACE && belowSpace >= PANEL_MIN_SPACE
+
+  if (placeBelow) {
+    // 面板翻到小陶下方：用 top 定位，清掉 bottom 内联，避免上下同时约束被拉伸
+    const topPx = Math.round(petTop + PET_H + PET_GAP)
+    panelPos.value.top = `${topPx}px`
+    panelPos.value.bottom = ''
+    panelPos.value['--xt-bottom'] = ''
+  } else {
+    // 面板底边 = 小陶头顶再往上 PET_GAP
+    const bottomPx = Math.round(height - petTop + PET_GAP)
+    panelPos.value.top = ''
+    panelPos.value.bottom = `${bottomPx}px`
+    panelPos.value['--xt-bottom'] = `${bottomPx}px`
+  }
 }
 
 /**
@@ -598,7 +615,7 @@ onBeforeUnmount(() => {
   width: 340px;
   /* 高度上限必须扣除「底部留白 + 顶部留白」，否则面板会顶到视口上沿被裁切，
      视觉上就像"底边被拉到贴近小陶"。这里用 CSS 变量让 JS 能同步改。 */
-  max-height: min(560px, calc(100vh - var(--xt-bottom) - 16px));
+  max-height: min(560px, calc(100vh - 32px));
   display: flex;
   flex-direction: column;
   background: var(--bg-card, #fff);
@@ -615,6 +632,7 @@ onBeforeUnmount(() => {
     bottom: 12px;
     width: auto;
     border-radius: $radius-lg;
+    z-index: 960;
     max-height: min(82dvh, calc(100dvh - 24px));
   }
 }

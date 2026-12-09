@@ -358,7 +358,7 @@ async function executeDelete() {
 
 <style scoped lang="scss">
 .stories-page {
-  padding: $space-6 $space-5 $space-8;
+  padding: 0 0 $space-8;
   max-width: 780px;
   margin: 0 auto;
 }

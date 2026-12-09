@@ -41,9 +41,7 @@ const items = computed(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: $space-5 $space-5 0;
+  padding: 0 0 $space-4;
   font-size: $text-sm;
   color: var(--text-muted);
 }
