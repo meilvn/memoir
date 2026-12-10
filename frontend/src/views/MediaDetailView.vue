@@ -5,7 +5,7 @@
       <section class="detail-stage">
         <img
           v-if="media.mediaType === 'PHOTO'"
-          :src="mediaStore.getMediaUrl(media.originalPath)"
+          :src="mediaStore.thumbUrl(media, 's1600')"
           :alt="media.filename"
           @click="openLightbox"
         />

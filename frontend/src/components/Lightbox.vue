@@ -49,7 +49,7 @@
           <figure class="lb-frame" :key="current?.id">
             <img
               v-if="current && current.mediaType === 'PHOTO'"
-              :src="mediaStore.getMediaUrl(current.originalPath)"
+              :src="mediaStore.thumbUrl(current, 's1600')"
               :alt="current.filename"
               class="lb-image"
               :class="{ zoomed: zoomLevel > 1 }"
@@ -102,7 +102,7 @@
               :title="formatDate(m.takenAt)"
               @click="jumpTo(m.id)"
             >
-              <img :src="mediaStore.getMediaUrl(m.thumbnailPath)" :alt="m.filename" loading="lazy" />
+              <img :src="mediaStore.thumbUrl(m, 's200')" :alt="m.filename" loading="lazy" />
               <span v-if="m.mediaType === 'VIDEO' && m.duration" class="strip-dur">
                 {{ formatDuration(m.duration) }}
               </span>

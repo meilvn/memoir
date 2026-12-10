@@ -21,6 +21,10 @@ export class Media {
   @Column({ name: 'thumbnail_path', length: 500 })
   thumbnailPath: string
 
+  // 多档缩略图路径 { s200, s400, s800, s1600 }；老数据为 null，前端回退 thumbnailPath / originalPath
+  @Column({ name: 'thumbnails', type: 'jsonb', nullable: true })
+  thumbnails: Record<string, string> | null
+
   @Column({ name: 'media_type', type: 'varchar', length: 20 })
   mediaType: 'PHOTO' | 'VIDEO'
 

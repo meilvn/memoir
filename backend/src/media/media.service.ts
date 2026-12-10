@@ -31,6 +31,8 @@ import {
 const UPLOAD_DIR = join(process.cwd(), 'uploads')
 const THUMB_DIR = join(process.cwd(), 'thumbnails')
 const THUMB_WIDTH = 400
+// 多档缩略图长边宽度：200 小卡片 / 400 列表 / 800 灯箱 / 1600 详情高清
+const THUMB_SIZES = [200, 400, 800, 1600]
 
 // recursive:true 本身幂等（目录已存在不报错），不要再前置 existsSync 判断：
 // 「检查后创建」在多请求并发时会产生 TOCTOU 窗口（两个请求都判定不存在，第二个 mkdir 抛 EEXIST）。
@@ -133,22 +135,36 @@ export class MediaService {
     const thumbName = safeName.replace(ext, '_thumb.jpg')
     const thumbAbsPath = join(thumbAbsDir, thumbName)
 
+    // Generate multi-size thumbnails
+    const thumbRelUrl = `/thumbnails/${thumbRelDir.replace(/\\/g, '/')}`
+    const thumbnails: Record<string, string> = {}
+    const generated: string[] = []
+
     try {
       if (video) {
+        // 视频只抽一帧（400 档），多档帧意义不大
         await new Promise<void>((resolve) => {
           ffmpeg(absPath)
             .screenshots({ count: 1, size: `${THUMB_WIDTH}x?`, filename: thumbAbsPath })
             .on('end', () => resolve())
             .on('error', () => resolve())
         })
+        thumbnails.s400 = `${thumbRelUrl}/${thumbName}`
       } else {
-        await sharp(absPath)
-          .resize(THUMB_WIDTH, null, { withoutEnlargement: true })
-          .jpeg({ quality: 80 })
-          .toFile(thumbAbsPath)
+        for (const size of THUMB_SIZES) {
+          const name = safeName.replace(ext, `_thumb_${size}.jpg`)
+          const abs = join(thumbAbsDir, name)
+          await sharp(absPath)
+            .resize(size, null, { withoutEnlargement: true })
+            .jpeg({ quality: 80 })
+            .toFile(abs)
+          generated.push(abs)
+          thumbnails[`s${size}`] = `${thumbRelUrl}/${name}`
+        }
       }
     } catch (err) {
       // 缩略图失败时清理已落盘的原图与临时文件，避免留下孤儿文件（库里还没有任何记录指向它们）
+      for (const p of generated) { try { unlinkSync(p) } catch {} }
       try { unlinkSync(absPath) } catch {}
       try { unlinkSync(file.path) } catch {}
       try { unlinkSync(tmpPath) } catch {}
@@ -158,7 +174,8 @@ export class MediaService {
     const media = this.mediaRepository.create({
       filename: safeName,
       originalPath: `/uploads/${relDir.replace(/\\/g, '/')}/${safeName}`,
-      thumbnailPath: `/thumbnails/${thumbRelDir.replace(/\\/g, '/')}/${thumbName}`,
+      thumbnailPath: thumbnails.s400 || `${thumbRelUrl}/${thumbName}`,
+      thumbnails,
       mediaType: video ? 'VIDEO' : 'PHOTO',
       fileSize: file.size,
       mimeType: file.mimetype,
@@ -181,6 +198,7 @@ export class MediaService {
       saved = await this.mediaRepository.save(media)
     } catch (err) {
       // 入库失败（如唯一约束冲突）时把已经落盘的文件一并清掉
+      for (const p of generated) { try { unlinkSync(p) } catch {} }
       try { unlinkSync(absPath) } catch {}
       try { unlinkSync(thumbAbsPath) } catch {}
       try { unlinkSync(file.path) } catch {}
@@ -561,7 +579,7 @@ export class MediaService {
     // 直接按幂等处理（返回成功），避免第二次删除抛 EntityNotFound 变成 500。
     const media = await this.mediaRepository.findOne({
       where: { id },
-      select: { id: true, originalPath: true, thumbnailPath: true, uploadedBy: true },
+      select: { id: true, originalPath: true, thumbnailPath: true, thumbnails: true, uploadedBy: true },
     })
     if (!media) return { message: '媒体已删除' }
 
@@ -573,9 +591,11 @@ export class MediaService {
     const res = await this.mediaRepository.delete({ id: media.id })
     if (!res.affected) return { message: '媒体已删除' }
 
-    // 库删成功后再删文件。文件删除失败只记日志，不回滚数据库：
+    // 库删成功后再删文件（原图 + 各档缩略图）。文件删除失败只记日志，不回滚数据库：
     // 库里有记录而文件缺失是「显示破图」，文件残留只是占空间，后者由定期清扫任务处理。
-    for (const p of [media.originalPath, media.thumbnailPath]) {
+    const paths = [media.originalPath, media.thumbnailPath]
+    if (media.thumbnails) paths.push(...Object.values(media.thumbnails))
+    for (const p of [...new Set(paths)]) {
       try {
         const fp = join(process.cwd(), ...p.replace(/^\/+/, '').split('/'))
         unlinkSync(fp)

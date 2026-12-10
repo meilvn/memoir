@@ -86,9 +86,28 @@ export const useMediaStore = defineStore('media', () => {
     bumpVersion()
   }
 
+  // 取某档缩略图签名地址；该档缺失时回退到现有 400 缩略图，再不行回退原图
+  function thumbUrl(media, size) {
+    const t = media?.thumbnails
+    if (t && t[size]) return getMediaUrl(t[size])
+    return getMediaUrl(media?.thumbnailPath || media?.originalPath)
+  }
+
+  // 多档 srcset（200/400/800/1600w），老数据无 thumbnails 时返回 undefined
+  function thumbSrcset(media) {
+    const t = media?.thumbnails
+    if (!t) return undefined
+    const parts = []
+    if (t.s200) parts.push(`${getMediaUrl(t.s200)} 200w`)
+    if (t.s400) parts.push(`${getMediaUrl(t.s400)} 400w`)
+    if (t.s800) parts.push(`${getMediaUrl(t.s800)} 800w`)
+    if (t.s1600) parts.push(`${getMediaUrl(t.s1600)} 1600w`)
+    return parts.join(', ') || undefined
+  }
+
   return {
     items, years, timeline, total, loading, signedVersion,
     fetchMedia, fetchRandomMedia, fetchYears, fetchTimeline,
-    uploadMedia, removeMedia, getMediaUrl, prefetchUrls,
+    uploadMedia, removeMedia, getMediaUrl, prefetchUrls, thumbUrl, thumbSrcset,
   }
 })

@@ -17,6 +17,8 @@
     >
       <img
         :src="imgSrc"
+        :srcset="mediaStore.thumbSrcset(media)"
+        sizes="(max-width: 768px) 100vw, 25vw"
         :alt="media.filename"
         loading="lazy"
         :data-media-id="media.id"
@@ -94,7 +96,7 @@ const videoRef = ref(null)
 
 const imgSrc = computed(() => {
   if (imgFailed.value) return PLACEHOLDER
-  return mediaStore.getMediaUrl(props.media.thumbnailPath)
+  return mediaStore.thumbUrl(props.media, 's400')
 })
 
 const mediaAspectStyle = computed(() => {
