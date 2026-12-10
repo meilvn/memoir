@@ -1,6 +1,4 @@
-import { animate, stagger } from 'animejs'
-
-// 滚动渐显指令：元素进入视口时用 animejs 播放淡入上移动画
+// 滚动渐显指令：元素进入视口时播放原生 8px 上浮淡入动画（零第三方依赖）
 // 用法：v-reveal="index * 40"（数字为错峰延迟毫秒数，可省略）
 const observer =
   typeof IntersectionObserver !== 'undefined'
@@ -11,17 +9,27 @@ const observer =
             const el = entry.target
             observer.unobserve(el)
             const delay = Number(el.dataset.revealDelay || 0)
-            animate(el, {
-              opacity: [0, 1],
-              translateY: [8, 0],
-              duration: 240,
-              delay,
-              easing: 'outExpo',
-              onComplete: () => {
+            if (typeof el.animate === 'function') {
+              const anim = el.animate(
+                [
+                  { opacity: 0, transform: 'translateY(8px)' },
+                  { opacity: 1, transform: 'translateY(0)' },
+                ],
+                {
+                  duration: 240,
+                  delay,
+                  easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+                  fill: 'both',
+                },
+              )
+              anim.onfinish = () => {
                 el.style.opacity = ''
                 el.style.transform = ''
-              },
-            })
+              }
+            } else {
+              el.style.opacity = ''
+              el.style.transform = ''
+            }
           })
         },
         { threshold: 0.1, rootMargin: '0px 0px -32px 0px' },
@@ -52,20 +60,20 @@ export const vReveal = {
   },
 }
 
-// 数字滚动动画（统计页用）：从 0 滚动到目标值
+// 数字滚动动画（首页与统计页共用）：从 0 按 outExpo 曲线滚动到目标值
 export function countUp(el, target, duration = 1200) {
   if (!el) return
-  if (animationsDisabled()) {
-    el.textContent = Math.round(target).toLocaleString('zh-CN')
+  const end = Number(target) || 0
+  if (animationsDisabled() || typeof requestAnimationFrame === 'undefined' || duration <= 0) {
+    el.textContent = Math.round(end).toLocaleString('zh-CN')
     return
   }
-  const obj = { value: 0 }
-  animate(obj, {
-    value: target,
-    duration,
-    easing: 'outExpo',
-    onUpdate: () => {
-      el.textContent = Math.round(obj.value).toLocaleString('zh-CN')
-    },
-  })
+  const start = performance.now()
+  function tick(now) {
+    const t = Math.min(1, (now - start) / duration)
+    const eased = t === 1 ? 1 : 1 - Math.pow(2, -10 * t)
+    el.textContent = Math.round(end * eased).toLocaleString('zh-CN')
+    if (t < 1) requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
 }

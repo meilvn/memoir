@@ -23,9 +23,12 @@
             <AppIcon name="chevronRight" :size="14" />
           </span>
         </div>
-        <!-- 年份下的月份分组（年份收起时隐藏） -->
+        <!-- 年份下的月份分组（年份收起时隐藏；按需懒加载该年媒体） -->
         <template v-if="isYearExpanded(group.year)">
-          <div v-for="mg in group.months" :key="mg.month" class="timeline-month">
+          <div v-if="yearLoading[group.year]" class="loading-months year-inline-loading">
+            <div v-for="m in 4" :key="m" class="skeleton skeleton-month" />
+          </div>
+          <div v-for="mg in group.months" v-else :key="mg.month" class="timeline-month">
             <div class="month-header">
               <span class="month-dot"></span>
               <h3 class="month-title">{{ mg.month }} 月</h3>
@@ -65,7 +68,7 @@
     <Lightbox
       v-model="lightboxOpen"
       v-model:index="lightboxIndex"
-      :items="allMedia"
+      :items="loadedMedia"
       @close="lightboxOpen = false"
     />
   </div>
@@ -75,6 +78,7 @@
 import { ref, onMounted, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
+import { mediaApi } from '@/api'
 import AppIcon from '@/components/AppIcon.vue'
 import Lightbox from '@/components/Lightbox.vue'
 
@@ -82,7 +86,9 @@ const mediaStore = useMediaStore()
 const route = useRoute()
 
 const timeline = ref([])
-const allMedia = ref([])
+// 按年份懒加载缓存：year -> Media[]
+const yearMediaMap = ref({})
+const yearLoading = ref({})
 const expandedMonths = ref([])
 const expandedYears = ref([])
 const lightboxOpen = ref(false)
@@ -96,39 +102,51 @@ onMounted(async () => {
   loading.value = true
   try {
     timeline.value = await mediaStore.fetchTimeline()
-    await loadAllMedia()
     const want = Number(route.query.year)
-    if (want && timeline.value.some((t) => t.year === want)) {
-      expandedYears.value = [want]
-    } else if (timeline.value.length) {
-      expandedYears.value = [timeline.value[0].year]
+    const initialYear = (want && timeline.value.some((t) => t.year === want))
+      ? want
+      : timeline.value[0]?.year
+    if (initialYear) {
+      expandedYears.value = [initialYear]
+      await loadYearMedia(initialYear)
     }
   } finally {
     loading.value = false
   }
 })
 
-// 分页加载全部媒体（不受单页 limit 上限影响，数据多的时候也能完整显示）
-async function loadAllMedia() {
+// 按年份懒加载，并批量预热缩略图/原图签名，避免一次性拉全库触发签名风暴
+async function loadYearMedia(year) {
+  if (!year || yearMediaMap.value[year] || yearLoading.value[year]) return
+  yearLoading.value = { ...yearLoading.value, [year]: true }
   try {
-    const all = []
+    const list = []
     let page = 1
     while (true) {
-      const data = await mediaStore.fetchMedia({ page, limit: 100 })
-      all.push(...data.items)
-      if (page >= data.totalPages) break
+      const data = await mediaApi.findAll({ year, page, limit: 100 })
+      const chunk = data?.items || []
+      list.push(...chunk)
+      if (!data?.totalPages || page >= data.totalPages || !chunk.length) break
       page++
     }
-    allMedia.value = all
+    yearMediaMap.value = { ...yearMediaMap.value, [year]: list }
+    await mediaStore.prefetchUrls(list, ['thumbnailPath', 'originalPath'])
   } catch {
-    allMedia.value = []
+    yearMediaMap.value = { ...yearMediaMap.value, [year]: [] }
+  } finally {
+    yearLoading.value = { ...yearLoading.value, [year]: false }
   }
 }
+
+// 已加载的全部媒体（按时间线年份顺序平铺，供灯箱连续浏览）
+const loadedMedia = computed(() =>
+  timeline.value.flatMap((t) => yearMediaMap.value[t.year] || []),
+)
 
 // 年份 → 月份 两级分组（月份倒序，最近的在前）
 const timelineGroups = computed(() => {
   return timeline.value.map((item) => {
-    const items = allMedia.value.filter((m) => m.year === item.year)
+    const items = yearMediaMap.value[item.year] || []
     const months = [...new Set(items.map((m) => m.month))].sort((a, b) => b - a)
     return {
       year: item.year,
@@ -152,8 +170,12 @@ function isYearExpanded(year) {
 
 function toggleYear(year) {
   const idx = expandedYears.value.indexOf(year)
-  if (idx > -1) expandedYears.value.splice(idx, 1)
-  else expandedYears.value.push(year)
+  if (idx > -1) {
+    expandedYears.value.splice(idx, 1)
+  } else {
+    expandedYears.value.push(year)
+    loadYearMedia(year)
+  }
 }
 
 function isMonthExpanded(year, month) {
@@ -172,10 +194,11 @@ function visibleItems(mg) {
   return isMonthExpanded(mg.year, mg.month) ? mg.items : mg.items.slice(0, COLLAPSED_COUNT)
 }
 
-// 点击照片：打开灯箱（在全部媒体列表里定位当前项）
+// 点击照片：打开灯箱（在已加载媒体列表里定位当前项，并同步 store 供详情页翻页）
 function openLightbox(id) {
-  const i = allMedia.value.findIndex((m) => m.id === id)
+  const i = loadedMedia.value.findIndex((m) => m.id === id)
   if (i > -1) {
+    mediaStore.items = loadedMedia.value
     lightboxIndex.value = i
     lightboxOpen.value = true
   }
@@ -486,6 +509,10 @@ function formatDuration(seconds) {
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: $space-3;
   padding-left: $space-5;
+}
+
+.year-inline-loading {
+  margin-bottom: $space-4;
 }
 
 .skeleton-year,

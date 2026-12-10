@@ -36,7 +36,7 @@ const routes = [
     path: '/gallery',
     name: 'Gallery',
     component: () => import('@/views/GalleryView.vue'),
-    meta: { title: '回忆画廊', requiresAuth: true },
+    meta: { title: '回忆画廊', requiresAuth: true, keepAlive: true },
   },
   {
     path: '/albums',
@@ -117,13 +117,23 @@ const routes = [
     path: '/admin/users',
     name: 'AdminUsers',
     component: () => import('@/views/admin/AdminUsersView.vue'),
-    meta: { title: '用户管理', requiresAuth: true, requiresAdmin: true },
+    meta: {
+      title: '用户管理',
+      requiresAuth: true,
+      requiresAdmin: true,
+      breadcrumb: [{ label: '首页', to: '/' }],
+    },
   },
   {
     path: '/admin/families',
     name: 'AdminFamilies',
     component: () => import('@/views/admin/AdminFamiliesView.vue'),
-    meta: { title: '家庭组管理', requiresAuth: true, requiresAdmin: true },
+    meta: {
+      title: '家庭组管理',
+      requiresAuth: true,
+      requiresAdmin: true,
+      breadcrumb: [{ label: '首页', to: '/' }],
+    },
   },
   {
     path: '/admin/logs',

@@ -27,17 +27,40 @@
     <div v-if="files.length" class="preview-section">
       <div class="preview-head">
         <span>已选 {{ files.length }} 个文件</span>
-        <button class="link-btn" @click="clearAll">清空</button>
+        <button class="link-btn" :disabled="uploading" @click="clearAll">清空</button>
       </div>
       <div class="preview-grid">
-        <div v-for="(f, i) in files" :key="i" class="preview-item">
+        <div v-for="(f, i) in files" :key="f.id" class="preview-item" :class="`st-${f.status}`">
           <img v-if="isImage(f)" :src="f.preview" :alt="f.name" />
           <video v-else :src="f.preview" muted playsinline />
-          <button class="preview-remove" @click.stop="removeFile(i)" title="移除">
+          <button v-if="!uploading" class="preview-remove" @click.stop="removeFile(i)" title="移除">
             <AppIcon name="close" :size="12" />
           </button>
           <span v-if="f.size > MAX_SIZE" class="preview-warn">超出 50 MB</span>
+          <span v-else-if="f.status === 'uploading'" class="preview-status is-uploading">上传中…</span>
+          <span v-else-if="f.status === 'done'" class="preview-status is-done">✓ 已上传</span>
+          <span v-else-if="f.status === 'error'" class="preview-status is-error">上传失败</span>
         </div>
+      </div>
+    </div>
+
+    <!-- 上传进度条 -->
+    <div v-if="uploading" class="upload-progress">
+      <div class="progress-track">
+        <div class="progress-fill" :style="{ width: `${progress}%` }" />
+      </div>
+      <span class="progress-label">正在并发上传 {{ completedCount }} / {{ totalToUpload }}（{{ progress }}%）</span>
+    </div>
+
+    <!-- 全部上传完成提示 -->
+    <div v-if="lastUploadedCount > 0 && !files.length && !uploading" class="upload-done">
+      <div class="done-text">
+        <AppIcon name="check" :size="18" class="done-icon" />
+        <span>已成功上传 <strong>{{ lastUploadedCount }}</strong> 个回忆</span>
+      </div>
+      <div class="done-actions">
+        <button type="button" class="btn btn-secondary" @click="triggerInput">继续上传</button>
+        <router-link to="/gallery" class="btn btn-primary">前往画廊</router-link>
       </div>
     </div>
 
@@ -68,11 +91,16 @@ const files = ref([])
 const dragging = ref(false)
 const uploading = ref(false)
 const progress = ref(0)
+const completedCount = ref(0)
+const totalToUpload = ref(0)
+const lastUploadedCount = ref(0)
 const error = ref('')
 const fileInput = ref(null)
+let itemSeq = 0
 
 const MAX_SIZE = 50 * 1024 * 1024 // 50 MB
 const MAX_COUNT = 20
+const CONCURRENCY = 3
 
 const hasValid = computed(() => files.value.some((f) => f.size <= MAX_SIZE))
 const validCount = computed(() => files.value.filter((f) => f.size <= MAX_SIZE).length)
@@ -95,10 +123,12 @@ function isMedia(file) {
 
 function wrapFile(file) {
   return {
+    id: ++itemSeq,
     file,
     name: file.name,
     size: file.size,
     type: file.type || '',
+    status: 'idle',
     preview: URL.createObjectURL(file),
   }
 }
@@ -111,6 +141,7 @@ function revokePreview(item) {
 
 function addFiles(list) {
   error.value = ''
+  lastUploadedCount.value = 0
   const remaining = MAX_COUNT - files.value.length
   if (remaining <= 0) {
     error.value = `最多上传 ${MAX_COUNT} 个文件`
@@ -199,27 +230,57 @@ function clearAll() {
   error.value = ''
 }
 
+function onBeforeUnload(e) {
+  if (!uploading.value) return
+  e.preventDefault()
+  e.returnValue = ''
+}
+
 async function submit() {
-  if (!hasValid.value) return
+  if (!hasValid.value || uploading.value) return
   uploading.value = true
   progress.value = 0
+  completedCount.value = 0
+  lastUploadedCount.value = 0
   error.value = ''
+  window.addEventListener('beforeunload', onBeforeUnload)
+
+  const valid = files.value.filter((f) => f.size <= MAX_SIZE)
+  totalToUpload.value = valid.length
   let ok = 0
   let fail = 0
-  const valid = files.value.filter((f) => f.size <= MAX_SIZE)
+  let cursor = 0
   const failedItems = []
-  for (let i = 0; i < valid.length; i++) {
-    try {
-      await mediaStore.uploadMedia(valid[i].file)
-      ok++
-      revokePreview(valid[i])
-    } catch {
-      fail++
-      failedItems.push(valid[i])
+
+  // 3 并发队列上传：显著缩短多图等待时间，并保留单图状态
+  async function worker() {
+    while (cursor < valid.length) {
+      const item = valid[cursor++]
+      item.status = 'uploading'
+      try {
+        await mediaStore.uploadMedia(item.file)
+        item.status = 'done'
+        ok++
+        revokePreview(item)
+      } catch {
+        item.status = 'error'
+        fail++
+        failedItems.push(item)
+      } finally {
+        completedCount.value++
+        progress.value = Math.round((completedCount.value / valid.length) * 100)
+      }
     }
-    progress.value = Math.round(((i + 1) / valid.length) * 100)
   }
-  uploading.value = false
+
+  try {
+    const workers = Array.from({ length: Math.min(CONCURRENCY, valid.length) }, () => worker())
+    await Promise.all(workers)
+  } finally {
+    uploading.value = false
+    window.removeEventListener('beforeunload', onBeforeUnload)
+  }
+
   if (ok) toast.success(`成功上传 ${ok} 个文件`)
   if (fail) {
     toast.error(`${fail} 个文件上传失败，可保留重试`)
@@ -227,10 +288,11 @@ async function submit() {
     return
   }
   clearAll()
-  router.push('/gallery')
+  lastUploadedCount.value = ok
 }
 
 onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', onBeforeUnload)
   files.value.forEach(revokePreview)
 })
 </script>
@@ -404,17 +466,94 @@ onBeforeUnmount(() => {
   }
 }
 
-.preview-warn {
+.preview-warn,
+.preview-status {
   position: absolute;
   bottom: 6px;
   left: 6px;
   right: 6px;
   padding: 3px 6px;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(28, 25, 22, 0.72);
   color: #fff;
   font-size: 0.7rem;
   text-align: center;
   border-radius: 4px;
+  backdrop-filter: blur(4px);
+}
+
+.preview-status {
+  &.is-uploading {
+    background: rgba(var(--primary-rgb), 0.9);
+  }
+  &.is-done {
+    background: rgba(var(--success-rgb), 0.9);
+  }
+  &.is-error {
+    background: rgba(var(--error-rgb), 0.9);
+  }
+}
+
+.upload-progress {
+  margin-top: $space-4;
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+}
+
+.progress-track {
+  height: 6px;
+  border-radius: $radius-full;
+  background: var(--bg-light);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: $radius-full;
+  background: linear-gradient(90deg, var(--primary), var(--primary-light));
+  transition: width 0.2s $ease-out;
+}
+
+.progress-label {
+  font-size: $text-xs;
+  color: var(--text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.upload-done {
+  margin-top: $space-5;
+  padding: $space-4 $space-5;
+  border-radius: $radius-md;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: $shadow-sm;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-4;
+  flex-wrap: wrap;
+}
+
+.done-text {
+  display: inline-flex;
+  align-items: center;
+  gap: $space-2;
+  font-size: $text-sm;
+  color: var(--text-primary);
+
+  strong {
+    color: var(--primary-text);
+  }
+}
+
+.done-icon {
+  color: var(--success);
+}
+
+.done-actions {
+  display: flex;
+  gap: $space-2;
 }
 
 .upload-error {

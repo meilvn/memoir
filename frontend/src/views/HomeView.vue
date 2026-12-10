@@ -9,12 +9,12 @@
 
       <div class="hero-grid">
         <div ref="heroCopyEl" class="hero-copy">
-          <p class="eyebrow animate__animated animate__fadeInDown">Family Memoir · 家庭回忆</p>
+          <p class="eyebrow hero-fade-down">Family Memoir · 家庭回忆</p>
           <h1 ref="titleEl" class="hero-title">
             <span class="line">每一张照片，</span>
             <span class="line">都是回家的路</span>
           </h1>
-          <p class="hero-sub animate__animated animate__fadeInUp animate__delay-1s">记录温暖瞬间，留住时光故事</p>
+          <p class="hero-sub hero-fade-up">{{ greetingText }}</p>
           <div ref="ruleEl" class="hero-rule" />
 
           <dl v-if="stats.total" class="hero-digits">
@@ -89,8 +89,8 @@
       <div
         v-for="(card, i) in quickCards"
         :key="card.title"
-        class="quick-item animate__animated animate__fadeInUp"
-        :style="{ animationDelay: `${0.5 + i * 0.12}s` }"
+        class="quick-item quick-fade-up"
+        :style="{ animationDelay: `${0.45 + i * 0.1}s` }"
         v-focusable
         @click="handleQuickCard(card)"
       >
@@ -116,7 +116,7 @@
             :src="mediaStore.getMediaUrl(journeyStory.media.thumbnailPath)"
             :alt="journeyStory.media.filename"
           />
-          <figcaption>{{ formatDate(journeyStory.media.takenAt) }} · 最早的故事</figcaption>
+          <figcaption>{{ formatDate(journeyStory.media.takenAt) }} · {{ journeyCaptionLabel }}</figcaption>
         </figure>
 
         <div class="journey-text">
@@ -141,15 +141,18 @@
       <div v-if="timelineYears.length" class="journey-timeline">
         <div ref="timelineLineRef" class="timeline-line" />
         <div class="timeline-nodes">
-          <span
+          <button
             v-for="y in timelineYears"
             :key="y.year"
             ref="timelineNodeRefs"
+            type="button"
             class="timeline-node"
-            :class="{ on: y.year === journeyYear }"
+            :class="{ on: y.year === journeyYear, 'has-story': !!storyByYear[y.year] }"
+            :title="storyByYear[y.year] ? `查看 ${y.year} 年的故事` : `前往 ${y.year} 年时间线`"
+            @click="selectJourneyYear(y.year)"
           >
             {{ y.year }}
-          </span>
+          </button>
         </div>
       </div>
     </section>
@@ -181,6 +184,38 @@
           <img :src="mediaStore.getMediaUrl(m.thumbnailPath)" :alt="m.filename" loading="lazy" />
           <figcaption>
             <span class="otd-ago">{{ yearsAgo(m.takenAt) }} 年前</span>
+            <span class="otd-date">{{ formatDate(m.takenAt) }}</span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- 往年今日无照片时，降级为「今日随机拾忆」保证每次打开首页都有新鲜回忆 -->
+    <section v-else-if="dailyPicks.length" class="on-this-day">
+      <div class="section-head">
+        <h2>今日随机拾忆</h2>
+        <span class="eyebrow">Daily Memory</span>
+        <button
+          type="button"
+          class="more-link refresh-picks"
+          :disabled="shufflingPicks"
+          @click="shuffleDailyPicks"
+        >
+          <AppIcon name="shuffle" :size="13" />
+          {{ shufflingPicks ? '挑选回忆中…' : '换一批' }}
+        </button>
+      </div>
+      <div class="otd-grid">
+        <figure
+          v-for="(m, i) in dailyPicks"
+          :key="m.id"
+          v-reveal="i * 60"
+          class="otd-item"
+          @click="openPick(i)"
+        >
+          <img :src="mediaStore.getMediaUrl(m.thumbnailPath)" :alt="m.filename" loading="lazy" />
+          <figcaption>
+            <span class="otd-ago">{{ pickAgoLabel(m.takenAt) }}</span>
             <span class="otd-date">{{ formatDate(m.takenAt) }}</span>
           </figcaption>
         </figure>
@@ -362,10 +397,13 @@ const recentMedia = ref([])
 const recentLoading = ref(false)
 const onThisDay = ref([])
 const otdLoading = ref(false)
+const dailyPicks = ref([])
+const shufflingPicks = ref(false)
+const selectedJourneyYear = ref(null)
 const notLoggedIn = ref(!authStore.isLoggedIn)
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
-const lightboxSource = ref('recent') // 'otd' | 'recent'
+const lightboxSource = ref('recent') // 'otd' | 'picks' | 'recent'
 
 const stats = ref({ total: 0, photos: 0, noteCount: 0, years: [], span: { from: null, to: null } })
 const stories = ref([])
@@ -376,10 +414,24 @@ const editingStory = ref(null)
 const deleteOpen = ref(false)
 const storyToDelete = ref(null)
 
-// 灯箱列表随来源切换：OTD 模块打开时只浏览 OTD 的回忆
-const lightboxItems = computed(() =>
-  lightboxSource.value === 'otd' ? onThisDay.value : recentMedia.value
-)
+// 灯箱列表随来源切换：OTD / 今日拾忆 / 最近回忆各自独立浏览
+const lightboxItems = computed(() => {
+  if (lightboxSource.value === 'otd') return onThisDay.value
+  if (lightboxSource.value === 'picks') return dailyPicks.value
+  return recentMedia.value
+})
+
+// 个性化时段问候语
+const greetingText = computed(() => {
+  const hour = new Date().getHours()
+  const period = hour < 6 ? '夜深了' : hour < 11 ? '上午好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好'
+  const name = authStore.user?.nickname || authStore.user?.username
+  if (stats.value.total) {
+    const who = name ? `${period}，${name}` : period
+    return `${who} · 已为家人珍藏 ${stats.value.total.toLocaleString('zh-CN')} 个瞬间`
+  }
+  return name ? `${period}，${name} · 记录温暖瞬间，留住时光故事` : '记录温暖瞬间，留住时光故事'
+})
 
 const quickCards = [
   { icon: 'image', title: '回忆画廊', desc: '浏览所有照片与视频', to: '/gallery' },
@@ -657,14 +709,43 @@ function stepCarousel(dir) {
 
 const startYear = computed(() => stats.value.span?.from || '—')
 
-// 时光之旅：取最早的一条故事，没故事就走空态引导
+// 按年份索引代表故事（每年取该年最早的一条故事）
+const storyByYear = computed(() => {
+  const map = {}
+  const list = stories.value
+    .filter((s) => s.media?.takenAt)
+    .slice()
+    .sort((a, b) => new Date(a.media.takenAt) - new Date(b.media.takenAt))
+  for (const s of list) {
+    const y = new Date(s.media.takenAt).getFullYear()
+    if (!map[y]) map[y] = s
+  }
+  return map
+})
+
+// 时光之旅：默认最早一条故事；点击时间轴年份后切换到该年代表故事
 const journeyStory = computed(() => {
+  if (selectedJourneyYear.value && storyByYear.value[selectedJourneyYear.value]) {
+    return storyByYear.value[selectedJourneyYear.value]
+  }
   const list = stories.value.filter((s) => s.media?.takenAt)
   if (!list.length) return null
   return [...list].sort(
     (a, b) => new Date(a.media.takenAt) - new Date(b.media.takenAt)
   )[0]
 })
+
+const journeyCaptionLabel = computed(() =>
+  selectedJourneyYear.value ? `${selectedJourneyYear.value} 年精选故事` : '最早的故事',
+)
+
+function selectJourneyYear(year) {
+  if (storyByYear.value[year]) {
+    selectedJourneyYear.value = year
+    return
+  }
+  router.push(`/timeline?year=${year}`)
+}
 
 const journeyYear = computed(() =>
   journeyStory.value ? new Date(journeyStory.value.media.takenAt).getFullYear() : null
@@ -747,10 +828,48 @@ async function loadAll() {
         if (s.mediaId) favMap.value[s.mediaId] = !!s.media?.isFavorite
       })
     }
+    if (!onThisDay.value.length) {
+      await initDailyPicks()
+    }
   } finally {
     otdLoading.value = false
     recentLoading.value = false
   }
+}
+
+async function initDailyPicks() {
+  const source = carouselPool.value.length
+    ? carouselPool.value
+    : await mediaStore.fetchRandomMedia(8)
+  const pool = source.length ? source : recentMedia.value
+  dailyPicks.value = pool.slice(0, 4)
+}
+
+async function shuffleDailyPicks() {
+  if (shufflingPicks.value) return
+  shufflingPicks.value = true
+  try {
+    const fresh = await mediaStore.fetchRandomMedia(8)
+    const pool = fresh.length ? fresh : recentMedia.value
+    if (pool.length) {
+      const shuffled = [...pool].sort(() => Math.random() - 0.5)
+      dailyPicks.value = shuffled.slice(0, 4)
+    }
+  } finally {
+    shufflingPicks.value = false
+  }
+}
+
+function pickAgoLabel(dateStr) {
+  const diff = yearsAgo(dateStr)
+  if (typeof diff === 'number' && diff > 0) return `${diff} 年前`
+  return '温暖拾忆'
+}
+
+function openPick(i) {
+  lightboxSource.value = 'picks'
+  lightboxIndex.value = i
+  lightboxOpen.value = true
 }
 
 function yearsAgo(dateStr) {
@@ -863,6 +982,9 @@ async function executeDelete() {
 let ctx = null
 
 function isReduced() {
+  if (typeof document !== 'undefined' && document.documentElement.getAttribute('data-animations') === 'off') {
+    return true
+  }
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
@@ -1420,8 +1542,26 @@ onUnmounted(() => {
   transition: $transition;
 }
 
-.quick-item.animate__animated {
-  animation-fill-mode: backwards;
+@keyframes hero-fade-down {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes hero-fade-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.hero-fade-down {
+  animation: hero-fade-down 0.5s $ease-out both;
+}
+
+.hero-fade-up {
+  animation: hero-fade-up 0.55s $ease-out 0.35s both;
+}
+
+.quick-item.quick-fade-up {
+  animation: hero-fade-up 0.45s $ease-out both;
 }
 
 /* ===== 公共小节标题 ===== */
@@ -1585,22 +1725,59 @@ onUnmounted(() => {
   margin-top: -1px;
 }
 
+.refresh-picks {
+  background: none;
+  border: none;
+  padding: 2px 6px;
+  border-radius: $radius-sm;
+  cursor: pointer;
+  font-family: inherit;
+
+  &:hover:not(:disabled) {
+    background: $primary-soft;
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+}
+
 .timeline-node {
   position: relative;
-  padding-top: $space-4;
+  padding: $space-4 4px 2px;
+  border: none;
+  background: none;
+  font-family: inherit;
   font-size: $text-xs;
   letter-spacing: 0.08em;
   color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.15s $ease-out;
 
   &::before {
     content: '';
     position: absolute;
     top: -4px;
-    left: 0;
+    left: 4px;
     width: 7px;
     height: 7px;
     border-radius: 50%;
     background: var(--border-strong);
+    transition: background-color 0.15s $ease-out, transform 0.15s $ease-out, box-shadow 0.15s $ease-out;
+  }
+
+  &.has-story::before {
+    background: var(--primary-light);
+  }
+
+  &:hover {
+    color: var(--primary-text);
+
+    &::before {
+      background: var(--primary);
+      transform: scale(1.2);
+    }
   }
 
   &.on {

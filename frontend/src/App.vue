@@ -6,9 +6,11 @@
     <div class="app-body">
       <main class="main-content">
         <AppBreadcrumb v-if="showNavbar" />
-        <router-view v-slot="{ Component }">
+        <router-view v-slot="{ Component, route: currentRoute }">
           <transition name="page" mode="out-in" @enter="onEnter" @leave="onLeave">
-            <component :is="Component" />
+            <keep-alive include="GalleryView">
+              <component :is="Component" :key="currentRoute.meta.keepAlive ? currentRoute.name : currentRoute.fullPath" />
+            </keep-alive>
           </transition>
         </router-view>
       </main>

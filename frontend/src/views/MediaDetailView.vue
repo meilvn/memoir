@@ -197,6 +197,7 @@ import { useMediaStore } from '@/stores/media'
 import { notesApi, mediaApi } from '@/api'
 import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
+import { useBreadcrumb } from '@/composables/useBreadcrumb'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import Lightbox from '@/components/Lightbox.vue'
@@ -205,6 +206,7 @@ const route = useRoute()
 const router = useRouter()
 const mediaStore = useMediaStore()
 const toast = useToast()
+const { setCrumbTitle } = useBreadcrumb()
 
 const media = ref(null)
 const loading = ref(true)
@@ -305,6 +307,7 @@ async function loadMedia() {
   loadError.value = false
   try {
     media.value = await mediaApi.getOne(route.params.id)
+    setCrumbTitle(formatDate(media.value?.takenAt) || media.value?.filename || '')
     await loadNote()
   } catch {
     loadError.value = true

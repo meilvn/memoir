@@ -335,19 +335,23 @@ function scheduleBlink(target) {
   blinkTimers.push(t)
 }
 
+let particlesContainer = null
+
 onMounted(async () => {
   window.addEventListener('mousemove', onMouseMove)
   scheduleBlink(terraBlink)
   scheduleBlink(brownBlink)
   try {
     await loadSlim(tsParticles)
-    await tsParticles.load({ id: 'login-particles', options: particlesOptions })
+    particlesContainer = await tsParticles.load({ id: 'login-particles', options: particlesOptions })
   } catch (e) { console.warn('particles failed', e) }
 })
 onUnmounted(() => {
   window.removeEventListener('mousemove', onMouseMove)
   blinkTimers.forEach(clearTimeout)
   clearTimeout(typingTimer)
+  particlesContainer?.destroy()
+  particlesContainer = null
 })
 
 async function handleLogin() {

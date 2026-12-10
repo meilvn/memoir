@@ -170,10 +170,13 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onActivated, onDeactivated, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
+import { useAuthStore } from '@/stores/auth'
 import { mediaApi, notesApi, albumsApi } from '@/api'
+
+defineOptions({ name: 'GalleryView' })
 import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
 import Lightbox from '@/components/Lightbox.vue'
@@ -185,6 +188,7 @@ import GalleryBatchBar from './gallery/GalleryBatchBar.vue'
 import MediaCard from './gallery/MediaCard.vue'
 
 const mediaStore = useMediaStore()
+const authStore = useAuthStore()
 const toast = useToast()
 const route = useRoute()
 const router = useRouter()
@@ -301,6 +305,14 @@ function onResize() {
 
 let syncingQuery = false
 let skipNextQueryWatch = false
+let lastAppliedQuery = ''
+let savedScrollY = 0
+let lastUserId = authStore.user?.id || ''
+
+function serializeQuery(q = {}) {
+  const keys = Object.keys(q).sort()
+  return JSON.stringify(keys.map((k) => [k, q[k]]))
+}
 
 function readQueryStr(val) {
   return typeof val === 'string' ? val.trim() : ''
@@ -331,6 +343,7 @@ async function applyRouteQuery(q = {}) {
     aiTag.value = qAiTag
     sceneCategory.value = qScene
     emotionalTone.value = qTone
+    lastAppliedQuery = serializeQuery(q)
     await nextTick()
   } finally {
     syncingQuery = false
@@ -347,14 +360,47 @@ onMounted(async () => {
   setupInfiniteScroll()
 })
 
+// KeepAlive 切回画廊时保留滚动位置与已加载列表；若换号或带了新筛选参数再重新拉取
+onActivated(async () => {
+  const uid = authStore.user?.id || ''
+  const nextQuery = serializeQuery(route.query)
+  if (uid !== lastUserId) {
+    lastUserId = uid
+    savedScrollY = 0
+    await applyRouteQuery(route.query)
+    await loadMedia(true)
+    loadTags()
+    return
+  }
+  if (nextQuery !== lastAppliedQuery) {
+    savedScrollY = 0
+    await applyRouteQuery(route.query)
+    await loadMedia(true)
+    return
+  }
+  mediaStore.items = items.value
+  await nextTick()
+  requestAnimationFrame(() => {
+    window.scrollTo({ top: savedScrollY, behavior: 'instant' })
+  })
+})
+
+onDeactivated(() => {
+  savedScrollY = window.scrollY || 0
+})
+
 // 已停留在画廊页时，再次通过小陶跳转带参画廊链接也能立即生效
 watch(
   () => route.query,
   async (q) => {
+    if (route.name !== 'Gallery') return
     if (skipNextQueryWatch) {
       skipNextQueryWatch = false
+      lastAppliedQuery = serializeQuery(q)
       return
     }
+    const nextQuery = serializeQuery(q)
+    if (nextQuery === lastAppliedQuery) return
     await applyRouteQuery(q)
     await loadMedia(true)
   },

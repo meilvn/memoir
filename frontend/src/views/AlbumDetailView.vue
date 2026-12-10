@@ -1,6 +1,6 @@
 <template>
   <div class="album-detail-page">
-    <header class="album-header card" v-if="album">
+    <header class="album-header" v-if="album">
       <div class="album-header-main">
         <p class="eyebrow">Album</p>
         <div class="album-title-row">
@@ -63,7 +63,7 @@
     </div>
 
     <div v-else-if="albumMedia.length" class="masonry-gallery">
-      <div v-for="media in albumMedia" :key="media.id" class="media-card" v-focusable @click="goDetail(media.id)">
+      <div v-for="(media, i) in albumMedia" :key="media.id" class="media-card" v-focusable @click="openLightbox(i)">
         <img :src="mediaStore.getMediaUrl(media.thumbnailPath)" :alt="media.filename" loading="lazy" />
         <div class="card-overlay">
           <span class="type-badge">
@@ -81,6 +81,13 @@
       <div class="empty-icon"><AppIcon name="image" :size="28" /></div>
       <p>相册还是空的，添加一些回忆吧！</p>
     </div>
+
+    <Lightbox
+      v-model="lightboxOpen"
+      v-model:index="lightboxIndex"
+      :items="albumMedia"
+      @close="lightboxOpen = false"
+    />
 
     <!-- 编辑相册弹窗（含名称、描述、是否公开） -->
     <AlbumFormModal v-model="showEdit" :album="album" :saving="savingEdit" @save="handleSaveEdit" />
@@ -104,15 +111,20 @@ import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
 import AlbumFormModal from '@/components/AlbumFormModal.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import Lightbox from '@/components/Lightbox.vue'
+import { useBreadcrumb } from '@/composables/useBreadcrumb'
 
 const route = useRoute()
 const router = useRouter()
 const mediaStore = useMediaStore()
 const toast = useToast()
+const { setCrumbTitle } = useBreadcrumb()
 
 const album = ref(null)
 const albumMedia = ref([])
 const loading = ref(false)
+const lightboxOpen = ref(false)
+const lightboxIndex = ref(0)
 const showAdd = ref(false)
 const adding = ref(false)
 const savingAdd = ref(false)
@@ -128,6 +140,7 @@ onMounted(async () => {
   loading.value = true
   try {
     album.value = await albumsApi.findOne(route.params.id)
+    setCrumbTitle(album.value?.name || '')
     await loadAlbumMedia()
   } catch {
     toast.error('加载相册失败')
@@ -140,6 +153,8 @@ async function loadAlbumMedia() {
   try {
     const data = await mediaApi.findAll({ albumId: route.params.id, limit: 500 })
     albumMedia.value = data.items || []
+    mediaStore.items = albumMedia.value
+    await mediaStore.prefetchUrls(albumMedia.value, ['thumbnailPath', 'originalPath'])
   } catch {
     toast.error('加载照片失败')
   }
@@ -154,6 +169,7 @@ async function handleSaveEdit(payload) {
   try {
     const updated = await albumsApi.update(album.value.id, payload)
     Object.assign(album.value, updated)
+    setCrumbTitle(album.value?.name || '')
     showEdit.value = false
     toast.success('已更新')
   } catch {
@@ -184,8 +200,10 @@ async function executeRemove() {
   }
 }
 
-function goDetail(id) {
-  router.push(`/media/${id}`)
+function openLightbox(i) {
+  mediaStore.items = albumMedia.value
+  lightboxIndex.value = i
+  lightboxOpen.value = true
 }
 
 function closeAdd() {
@@ -252,19 +270,17 @@ async function addSelected() {
 .album-detail-page {
   max-width: 1100px;
   margin: 0 auto;
-  padding: $space-6 $space-5 $space-8;
+  padding: 0 0 $space-8;
 }
 
 .album-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-end;
   gap: $space-5;
   margin-bottom: $space-6;
-  padding: $space-6;
-  background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.05) 0%, rgba(var(--primary-rgb), 0.01) 100%);
-  border: 1px solid var(--border);
-  border-radius: $radius-lg;
+  padding: $space-1 0 $space-5;
+  border-bottom: 1px solid var(--border);
 }
 
 .album-header-main {
