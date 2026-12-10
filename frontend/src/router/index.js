@@ -114,6 +114,16 @@ const routes = [
     meta: { title: '设置', requiresAuth: true },
   },
   {
+    path: '/trash',
+    name: 'Trash',
+    component: () => import('@/views/TrashView.vue'),
+    meta: {
+      title: '回收站',
+      requiresAuth: true,
+      breadcrumb: [{ label: '首页', to: '/' }],
+    },
+  },
+  {
     path: '/admin/users',
     name: 'AdminUsers',
     component: () => import('@/views/admin/AdminUsersView.vue'),

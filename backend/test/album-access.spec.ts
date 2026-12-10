@@ -14,6 +14,7 @@ describe('MediaService.findAll 相册归属校验', () => {
       createQueryBuilder: vi.fn(() => {
         const qb: any = {}
         qb.orderBy = vi.fn(() => qb)
+        qb.where = vi.fn(() => qb)
         qb.andWhere = vi.fn(() => qb)
         qb.leftJoin = vi.fn(() => qb)
         qb.innerJoin = vi.fn(() => qb)

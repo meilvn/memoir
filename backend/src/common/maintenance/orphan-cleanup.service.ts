@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common'
-import { DataSource } from 'typeorm'
+import { DataSource, In } from 'typeorm'
 import { readdirSync, statSync, unlinkSync, rmdirSync, existsSync } from 'fs'
 import { join, relative } from 'path'
 import { Media } from '@media/entities/media.entity'
@@ -14,6 +14,7 @@ export interface OrphanSweepOptions {
 
 export interface OrphanSweepReport {
   dryRun: boolean
+  purgedTrash: number
   scanned: number
   kept: number
   skippedRecent: number
@@ -26,6 +27,7 @@ export interface OrphanSweepReport {
 const DEFAULT_INTERVAL_MS = 24 * 60 * 60 * 1000 // 每 24 小时执行一次
 const DEFAULT_INITIAL_DELAY_MS = 5 * 60 * 1000 // 启动 5 分钟后首次清扫，不拖慢冷启动
 const DEFAULT_GRACE_MS = 30 * 60 * 1000 // 30 分钟宽限期：绝不误删正在上传/转码中的新文件
+const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000 // 回收站 30 天自动彻底清理
 
 function normalizeRelPath(raw?: string | null): string | null {
   if (!raw || typeof raw !== 'string') return null
@@ -185,6 +187,7 @@ export class OrphanCleanupService implements OnModuleInit, OnModuleDestroy {
 
     const report: OrphanSweepReport = {
       dryRun,
+      purgedTrash: 0,
       scanned: 0,
       kept: 0,
       skippedRecent: 0,
@@ -201,6 +204,37 @@ export class OrphanCleanupService implements OnModuleInit, OnModuleDestroy {
 
     this.running = true
     try {
+      // 1) 先清理回收站中超过 30 天的过期记录（仅删库，对应磁盘文件在随后的孤儿扫描或此处一并回收）
+      const cutoff = new Date(Date.now() - TRASH_RETENTION_MS)
+      const expired = await this.dataSource.manager
+        .createQueryBuilder(Media, 'm')
+        .select(['m.id', 'm.originalPath', 'm.thumbnailPath', 'm.thumbnails'])
+        .where('m.deleted_at IS NOT NULL')
+        .andWhere('m.deleted_at < :cutoff', { cutoff })
+        .getMany()
+
+      report.purgedTrash = expired.length
+      if (!dryRun && expired.length) {
+        await this.dataSource.manager.delete(Media, { id: In(expired.map((m) => m.id)) })
+        for (const m of expired) {
+          const ps = [m.originalPath, m.thumbnailPath].filter(Boolean)
+          if (m.thumbnails && typeof m.thumbnails === 'object') ps.push(...Object.values(m.thumbnails))
+          for (const p of [...new Set(ps)]) {
+            const rel = normalizeRelPath(p)
+            if (!rel) continue
+            try {
+              const abs = join(baseDir, ...rel.split('/'))
+              if (existsSync(abs)) {
+                report.reclaimedBytes += statSync(abs).size
+                unlinkSync(abs)
+              }
+            } catch {
+              // 忽略并发删除
+            }
+          }
+        }
+      }
+
       const refs = await this.collectReferencedPaths()
       const roots = [join(baseDir, 'uploads'), join(baseDir, 'thumbnails')]
       const files: string[] = []

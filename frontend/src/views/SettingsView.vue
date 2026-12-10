@@ -180,6 +180,34 @@
       </div>
     </section>
 
+    <!-- 数据备份与恢复 -->
+    <section class="settings-section">
+      <h2 class="section-title"><AppIcon name="download" :size="16" />数据与安全</h2>
+      <div class="settings-card card">
+        <div class="setting-item">
+          <div class="setting-info">
+            <p class="setting-label">导出全部回忆（ZIP）</p>
+            <p class="setting-desc">按年份/月份无损打包原图，并附带故事集（stories.md）与元数据</p>
+          </div>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            :disabled="exportingAll"
+            @click="exportAllMemories"
+          >
+            {{ exportingAll ? '打包中…' : '导出备份' }}
+          </button>
+        </div>
+        <div class="setting-item">
+          <div class="setting-info">
+            <p class="setting-label">回收站</p>
+            <p class="setting-desc">误删的照片会在此保留 30 天，可随时找回</p>
+          </div>
+          <router-link to="/trash" class="btn btn-ghost">前往查看</router-link>
+        </div>
+      </div>
+    </section>
+
     <!-- 账号安全 -->
     <section class="settings-section">
       <h2 class="section-title"><AppIcon name="check" :size="16" />账号安全</h2>
@@ -218,7 +246,7 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
 import { useToast } from 'vue-toastification'
-import { usersApi, familiesApi, API_BASE, peekSignedUrl } from '@/api'
+import { usersApi, familiesApi, mediaApi, API_BASE, peekSignedUrl } from '@/api'
 import { useSignedUrl, prefetchSignedUrls, signOne } from '@/composables/useSignedUrl'
 import AppIcon from '@/components/AppIcon.vue'
 import ChangePasswordModal from '@/components/ChangePasswordModal.vue'
@@ -233,6 +261,22 @@ const themeOptions = [
   { value: 'dark', label: '深色' },
   { value: 'system', label: '跟随系统' },
 ]
+const exportingAll = ref(false)
+
+async function exportAllMemories() {
+  if (exportingAll.value) return
+  exportingAll.value = true
+  toast.info('正在为你打包全部回忆 ZIP（含故事）…')
+  try {
+    const tag = new Date().toISOString().slice(0, 10)
+    await mediaApi.exportZip({}, `family-memoir-backup-${tag}.zip`)
+    toast.success('备份 ZIP 已开始下载')
+  } catch (err) {
+    toast.error(err?.message || '导出失败，请稍后重试')
+  } finally {
+    exportingAll.value = false
+  }
+}
 
 const avatarText = computed(
   () => authStore.user?.nickname?.[0] || authStore.user?.username?.[0] || 'U',

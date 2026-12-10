@@ -100,6 +100,10 @@
                 <AppIcon name="sliders" :size="15" />
                 <span>个人设置</span>
               </router-link>
+              <router-link to="/trash" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
+                <AppIcon name="trash" :size="15" />
+                <span>回收站</span>
+              </router-link>
             </div>
 
             <template v-if="userStore.isAdmin">
@@ -339,6 +343,7 @@ const tabLinks = [
 // 抽屉（手机 / 平板共用）
 const drawerBrowseLinks = [
   ...secondaryLinks,
+  { to: '/trash', icon: 'trash', label: '回收站' },
   { to: '/settings', icon: 'sliders', label: '设置' },
 ]
 

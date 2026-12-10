@@ -52,7 +52,7 @@ export class AlbumsService {
     const ids = albums.map((a) => a.id)
     const countQb = this.albumMediaRepo
       .createQueryBuilder('am')
-      .innerJoin(Media, 'm', 'm.id = am.media_id')
+      .innerJoin(Media, 'm', 'm.id = am.media_id AND m.deleted_at IS NULL')
       .select('am.album_id', 'albumId')
       .addSelect('COUNT(DISTINCT am.media_id)', 'cnt')
       .where('am.album_id IN (:...ids)', { ids })
@@ -66,7 +66,7 @@ export class AlbumsService {
     if (needCoverIds.length) {
       const coverQb = this.albumMediaRepo
         .createQueryBuilder('am')
-        .innerJoin(Media, 'm', 'm.id = am.media_id')
+        .innerJoin(Media, 'm', 'm.id = am.media_id AND m.deleted_at IS NULL')
         .select('am.album_id', 'albumId')
         .addSelect('m.thumbnail_path', 'thumbnailPath')
         .where('am.album_id IN (:...needCoverIds)', { needCoverIds })
@@ -134,11 +134,12 @@ export class AlbumsService {
       throw new ForbiddenException('无权编辑此相册')
     }
 
-    // 校验照片存在且对当前用户可见
+    // 校验照片存在、未删除且对当前用户可见
     const mediaQb = this.albumsRepo.manager
       .createQueryBuilder(Media, 'm')
       .select(['m.id', 'm.thumbnailPath'])
       .where('m.id = :mid', { mid: mediaId })
+      .andWhere('m.deleted_at IS NULL')
     applyVisibility(mediaQb, 'm', user)
     const media = await mediaQb.getOne()
     if (!media) throw new NotFoundException('照片不存在')

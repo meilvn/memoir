@@ -73,6 +73,7 @@
           <span v-if="f.size > MAX_SIZE" class="preview-warn">超出 50 MB</span>
           <span v-else-if="f.status === 'uploading'" class="preview-status is-uploading">上传中…</span>
           <span v-else-if="f.status === 'done'" class="preview-status is-done">✓ 已上传</span>
+          <span v-else-if="f.status === 'dup'" class="preview-status is-dup">已存在跳过</span>
           <span v-else-if="f.status === 'error'" class="preview-status is-error">上传失败</span>
         </div>
       </div>
@@ -302,11 +303,12 @@ async function submit() {
   const targetAlbumId = selectedAlbumId.value
   const targetAlbumName = albums.value.find((a) => a.id === targetAlbumId)?.name || ''
   let ok = 0
+  let dup = 0
   let fail = 0
   let cursor = 0
   const failedItems = []
 
-  // 3 并发队列上传：显著缩短多图等待时间，并保留单图状态
+  // 3 并发队列上传：显著缩短多图等待时间，并保留单图状态（409 重复自动跳过）
   async function worker() {
     while (cursor < valid.length) {
       const item = valid[cursor++]
@@ -319,10 +321,16 @@ async function submit() {
         item.status = 'done'
         ok++
         revokePreview(item)
-      } catch {
-        item.status = 'error'
-        fail++
-        failedItems.push(item)
+      } catch (err) {
+        if (err?.response?.status === 409) {
+          item.status = 'dup'
+          dup++
+          revokePreview(item)
+        } else {
+          item.status = 'error'
+          fail++
+          failedItems.push(item)
+        }
       } finally {
         completedCount.value++
         progress.value = Math.round((completedCount.value / valid.length) * 100)
@@ -342,6 +350,7 @@ async function submit() {
     toast.success(targetAlbumName ? `已上传 ${ok} 个文件并加入「${targetAlbumName}」` : `成功上传 ${ok} 个文件`)
     celebrateMascot('upload')
   }
+  if (dup) toast.info(`跳过 ${dup} 个已存在的重复文件`)
   if (fail) {
     toast.error(`${fail} 个文件上传失败，可保留重试`)
     files.value = failedItems
@@ -602,6 +611,9 @@ onBeforeUnmount(() => {
   }
   &.is-done {
     background: rgba(var(--success-rgb), 0.9);
+  }
+  &.is-dup {
+    background: rgba(var(--warning-rgb), 0.92);
   }
   &.is-error {
     background: rgba(var(--error-rgb), 0.9);

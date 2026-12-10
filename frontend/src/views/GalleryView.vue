@@ -184,10 +184,11 @@
 
     <ConfirmDialog
       v-model="deleteDialogOpen"
-      :title="deleteMode === 'batch' ? '批量删除' : '确认删除'"
+      :title="deleteMode === 'batch' ? '移入回收站' : '移入回收站'"
       :message="deleteMode === 'batch'
-        ? `确定删除选中的 ${selectedIds.size} 项吗？此操作不可撤销。`
-        : '确定要删除这条回忆吗？此操作不可撤销。'"
+        ? `确定将选中的 ${selectedIds.size} 项移入回收站吗？30 天内可随时恢复。`
+        : '确定将这条回忆移入回收站吗？30 天内可随时恢复。'"
+      confirm-text="移入回收站"
       @confirm="executeDelete"
     />
   </div>
@@ -607,6 +608,7 @@ async function uploadFilesBatch(fileList) {
   const files = Array.from(fileList || []).filter(isMediaFile)
   if (!files.length) return
   let ok = 0
+  let dup = 0
   let fail = 0
   let cursor = 0
   toast.info(`正在上传 ${files.length} 个文件…`)
@@ -616,8 +618,9 @@ async function uploadFilesBatch(fileList) {
       try {
         await mediaStore.uploadMedia(file)
         ok++
-      } catch {
-        fail++
+      } catch (err) {
+        if (err?.response?.status === 409) dup++
+        else fail++
       }
     }
   }
@@ -626,6 +629,7 @@ async function uploadFilesBatch(fileList) {
     toast.success(`成功上传 ${ok} 个回忆`)
     celebrateMascot('upload')
   }
+  if (dup) toast.info(`跳过 ${dup} 个已存在的重复文件`)
   if (fail) toast.error(`${fail} 个文件上传失败`)
   await loadMedia(true)
 }
@@ -706,28 +710,15 @@ async function batchFavorite() {
 async function batchDownload() {
   if (batchDownloading.value) return
   const ids = Array.from(selectedIds.value)
-  const mediaItems = items.value.filter((m) => ids.includes(m.id))
-  if (!mediaItems.length) return
+  if (!ids.length) return
   batchDownloading.value = true
-  toast.info(`开始分批下载 ${mediaItems.length} 个文件…`)
+  toast.info(`正在打包 ${ids.length} 条回忆为 ZIP（含故事）…`)
   try {
-    // 间隔 260ms 触发，避免现代浏览器拦截瞬时多文件下载
-    for (let i = 0; i < mediaItems.length; i++) {
-      const m = mediaItems[i]
-      const url = mediaStore.getMediaUrl(m.originalPath)
-      if (url) {
-        const a = document.createElement('a')
-        a.href = url
-        a.download = m.filename
-        document.body.appendChild(a)
-        a.click()
-        document.body.removeChild(a)
-      }
-      if (i < mediaItems.length - 1) {
-        await new Promise((r) => setTimeout(r, 260))
-      }
-    }
-    toast.success(`已触发 ${mediaItems.length} 个文件下载`)
+    const tag = new Date().toISOString().slice(0, 10)
+    await mediaApi.exportZip({ mediaIds: ids }, `memoir-selected-${tag}.zip`)
+    toast.success(`已导出 ${ids.length} 条回忆 ZIP 包`)
+  } catch {
+    toast.error('打包导出失败，请稍后重试')
   } finally {
     batchDownloading.value = false
   }
@@ -780,7 +771,7 @@ async function executeDelete() {
     const ids = Array.from(selectedIds.value)
     try {
       await Promise.allSettled(ids.map((id) => mediaStore.removeMedia(id)))
-      toast.success(`已删除 ${ids.length} 项`)
+      toast.success(`已将 ${ids.length} 项移入回收站（30 天内可恢复）`)
       clearSelection()
       await loadMedia()
     } catch {
@@ -791,7 +782,7 @@ async function executeDelete() {
   if (!deleteTarget.value) return
   try {
     await mediaStore.removeMedia(deleteTarget.value.id)
-    toast.success('已删除')
+    toast.success('已移入回收站（30 天内可恢复）')
     await loadMedia()
   } catch {
     toast.error('删除失败')

@@ -2,15 +2,16 @@ import {
   Injectable,
   Inject,
   BadRequestException,
+  ConflictException,
   NotFoundException,
   ForbiddenException,
   Logger,
 } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository, Brackets, In } from 'typeorm'
-import { createWriteStream, mkdirSync, unlinkSync, copyFileSync, renameSync } from 'fs'
+import { createWriteStream, mkdirSync, unlinkSync, copyFileSync, renameSync, readFileSync, existsSync } from 'fs'
 import { extname, join } from 'path'
-import { randomUUID } from 'crypto'
+import { randomUUID, createHash } from 'crypto'
 import sharp from 'sharp'
 import exifr from 'exifr'
 import ffmpeg, { ffprobe } from 'fluent-ffmpeg'
@@ -19,8 +20,10 @@ import { Album } from '@albums/entities/album.entity'
 import { AlbumMedia } from '@albums/entities/album-media.entity'
 import { Note } from '@notes/entities/note.entity'
 import { QueryMediaDto } from '@media/dto/query-media.dto'
+import { ExportMediaDto } from '@media/dto/export-media.dto'
 import { TaggingService } from '@media/tagging/tagging.service'
 import { ConcurrencyLimit } from '@common/security/concurrency-limit'
+import { buildZipBuffer, ZipEntryInput } from '@common/utils/zip-builder'
 import {
   ScopeUser,
   applyVisibility,
@@ -34,6 +37,14 @@ const THUMB_DIR = join(process.cwd(), 'thumbnails')
 const THUMB_WIDTH = 400
 // 多档缩略图长边宽度：200 小卡片 / 400 列表 / 800 灯箱 / 1600 详情高清
 const THUMB_SIZES = [200, 400, 800, 1600]
+const TRASH_RETENTION_DAYS = 30
+const EXPORT_MAX_ITEMS = 500
+
+function computeFileSha256(filePath: string): string {
+  const hash = createHash('sha256')
+  hash.update(readFileSync(filePath))
+  return hash.digest('hex')
+}
 
 // recursive:true 本身幂等（目录已存在不报错），不要再前置 existsSync 判断：
 // 「检查后创建」在多请求并发时会产生 TOCTOU 窗口（两个请求都判定不存在，第二个 mkdir 抛 EEXIST）。
@@ -64,15 +75,36 @@ export class MediaService {
     ensureDir(THUMB_DIR)
   }
 
-  async upload(file: Express.Multer.File, user: ScopeUser) {
+  async upload(file: Express.Multer.File, user: ScopeUser, options?: { force?: boolean }) {
     // sharp/ffmpeg 是 CPU 密集操作，并发过高会阻塞事件循环。
     // 限制同时处理的数量，超出的排队，队列满则返回 429。
-    return this.uploadLimit.run(() => this.doUpload(file, user))
+    return this.uploadLimit.run(() => this.doUpload(file, user, Boolean(options?.force)))
   }
 
-  private async doUpload(file: Express.Multer.File, user: ScopeUser) {
+  private async doUpload(file: Express.Multer.File, user: ScopeUser, force = false) {
     const uploadedBy = user.sub
     const video = isVideo(file.mimetype)
+
+    // 先计算 SHA-256 去重：命中同一可见范围内未删除的相同文件时立即拦截并清理临时文件
+    const contentHash = computeFileSha256(file.path)
+    if (!force) {
+      const dupQb = this.mediaRepository
+        .createQueryBuilder('m')
+        .select(['m.id', 'm.filename'])
+        .where('m.content_hash = :contentHash', { contentHash })
+        .andWhere('m.deleted_at IS NULL')
+      applyVisibility(dupQb, 'm', user)
+      const dup = await dupQb.getOne()
+      if (dup) {
+        try { unlinkSync(file.path) } catch {}
+        throw new ConflictException({
+          code: 'DUPLICATE_MEDIA',
+          message: `该文件已存在（${dup.filename}），已自动跳过`,
+          existingId: dup.id,
+          filename: dup.filename,
+        })
+      }
+    }
 
     const ext = extname(file.originalname)
     const safeName = `${Date.now()}_${randomUUID().slice(0, 8)}${ext}`
@@ -189,6 +221,7 @@ export class MediaService {
       day: Number(day),
       exifData,
       uploadedBy,
+      contentHash,
       // 有组则组内共享，无组则仅自己可见
       familyId: user.familyId || undefined,
       visibility: defaultVisibility(user.familyId),
@@ -239,7 +272,7 @@ export class MediaService {
     // 拼 SQL 前先做归属校验
     if (dto.albumId) await this.assertAlbumAccess(dto.albumId, user)
 
-    const qb = this.mediaRepository.createQueryBuilder('m')
+    const qb = this.mediaRepository.createQueryBuilder('m').where('m.deleted_at IS NULL')
     switch (dto.sortBy) {
       case 'oldest':
         qb.orderBy('m.taken_at', 'ASC')
@@ -349,7 +382,8 @@ export class MediaService {
     const limit = Math.min(Math.max(Number(n) || 20, 1), 50)
     const qb = this.mediaRepository
       .createQueryBuilder('m')
-      .where('m.thumbnail_path IS NOT NULL')
+      .where('m.deleted_at IS NULL')
+      .andWhere('m.thumbnail_path IS NOT NULL')
       .andWhere("m.media_type = 'PHOTO'")
     if (user) applyVisibility(qb, 'm', user)
     return qb.orderBy('RANDOM()').take(limit).getMany()
@@ -413,7 +447,10 @@ export class MediaService {
   }
 
   async findOne(id: string, user?: ScopeUser) {
-    const qb = this.mediaRepository.createQueryBuilder('m').where('m.id = :id', { id })
+    const qb = this.mediaRepository
+      .createQueryBuilder('m')
+      .where('m.id = :id', { id })
+      .andWhere('m.deleted_at IS NULL')
     if (user) applyVisibility(qb, 'm', user)
     const media = await qb.getOne()
     // 不可见时同样返回 404，避免暴露资源是否存在
@@ -426,6 +463,7 @@ export class MediaService {
       .createQueryBuilder('m')
       .select('DISTINCT m.year', 'year')
       .addSelect('COUNT(*)', 'count')
+      .where('m.deleted_at IS NULL')
       .groupBy('m.year')
       .orderBy('m.year', 'DESC')
     if (user) applyVisibility(qb, 'm', user)
@@ -436,6 +474,7 @@ export class MediaService {
     const qb = this.mediaRepository
       .createQueryBuilder('m')
       .select('DISTINCT m.year', 'year')
+      .where('m.deleted_at IS NULL')
       .orderBy('m.year', 'DESC')
     if (user) applyVisibility(qb, 'm', user)
     const result = await qb.getRawMany()
@@ -448,7 +487,8 @@ export class MediaService {
     const md = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
     const qb = this.mediaRepository
       .createQueryBuilder('m')
-      .where(`strftime('%m-%d', m.taken_at) = :md`, { md })
+      .where('m.deleted_at IS NULL')
+      .andWhere(`strftime('%m-%d', m.taken_at) = :md`, { md })
       .andWhere('m.year <> :year', { year: now.getFullYear() })
       .orderBy('m.taken_at', 'DESC')
     if (user) applyVisibility(qb, 'm', user)
@@ -458,10 +498,11 @@ export class MediaService {
   // 统计洞察：总量、类型、收藏、存储、年度分布、月度活跃、标签数、时间跨度
   async getStats(user?: ScopeUser) {
     const vis = user ? visibilitySql(user) : { sql: '1=1', params: [] }
+    const activeSql = `(${vis.sql}) AND deleted_at IS NULL`
     const row = async (sql: string, ...extra: any[]) =>
       (await this.mediaRepository.query(sql, [...vis.params, ...extra]))[0]
 
-    const total = (await row(`SELECT COUNT(*) c FROM media WHERE ${vis.sql}`)).c as number
+    const total = (await row(`SELECT COUNT(*) c FROM media WHERE ${activeSql}`)).c as number
     if (!total) {
       return {
         total: 0, photos: 0, videos: 0, favorites: 0,
@@ -472,35 +513,35 @@ export class MediaService {
     }
 
     const byType = await this.mediaRepository.query(
-      `SELECT media_type t, COUNT(*) c FROM media WHERE ${vis.sql} GROUP BY media_type`,
+      `SELECT media_type t, COUNT(*) c FROM media WHERE ${activeSql} GROUP BY media_type`,
       vis.params,
     )
-    const fav = (await row(`SELECT COUNT(*) c FROM media WHERE ${vis.sql} AND is_favorite = 1`)).c as number
-    const storage = (await row(`SELECT COALESCE(SUM(file_size), 0) s FROM media WHERE ${vis.sql}`)).s as number
+    const fav = (await row(`SELECT COUNT(*) c FROM media WHERE ${activeSql} AND is_favorite = 1`)).c as number
+    const storage = (await row(`SELECT COALESCE(SUM(file_size), 0) s FROM media WHERE ${activeSql}`)).s as number
     const years = await this.mediaRepository.query(
-      `SELECT year y, COUNT(*) c FROM media WHERE ${vis.sql} GROUP BY year ORDER BY y`,
+      `SELECT year y, COUNT(*) c FROM media WHERE ${activeSql} GROUP BY year ORDER BY y`,
       vis.params,
     )
     // 月度活跃：跨所有年份统计"几月最常有记录"
     const months = await this.mediaRepository.query(
-      `SELECT month m, COUNT(*) c FROM media WHERE ${vis.sql} GROUP BY month ORDER BY c DESC, m`,
+      `SELECT month m, COUNT(*) c FROM media WHERE ${activeSql} GROUP BY month ORDER BY c DESC, m`,
       vis.params,
     )
     const span = await this.mediaRepository.query(
-      `SELECT MIN(year) minY, MAX(year) maxY FROM media WHERE ${vis.sql}`,
+      `SELECT MIN(year) minY, MAX(year) maxY FROM media WHERE ${activeSql}`,
       vis.params,
     )
-    // 笔记统计同样限定在可见媒体内
+    // 笔记统计同样限定在可见且未删除媒体内
     const noteCount = (
       await this.mediaRepository.query(
-        `SELECT COUNT(*) c FROM notes WHERE media_id IN (SELECT id FROM media WHERE ${vis.sql})`,
+        `SELECT COUNT(*) c FROM notes WHERE media_id IN (SELECT id FROM media WHERE ${activeSql})`,
         vis.params,
       )
     )[0].c as number
 
     // 标签去重数：必须走实体仓库（query() 返回的是 JSONB 二进制 Buffer，无法 JSON.parse）
     const visibleIds: string[] = (
-      await this.mediaRepository.query(`SELECT id FROM media WHERE ${vis.sql}`, vis.params)
+      await this.mediaRepository.query(`SELECT id FROM media WHERE ${activeSql}`, vis.params)
     ).map((r: any) => r.id)
     const noteRows = visibleIds.length
       ? await this.mediaRepository.manager.find(Note, {
@@ -565,7 +606,8 @@ export class MediaService {
       .createQueryBuilder('m')
       .select('DISTINCT m.month', 'month')
       .addSelect('COUNT(*)', 'count')
-      .where('m.year = :year', { year })
+      .where('m.deleted_at IS NULL')
+      .andWhere('m.year = :year', { year })
       .groupBy('m.month')
       .orderBy('m.month', 'ASC')
     if (user) applyVisibility(qb, 'm', user)
@@ -577,34 +619,19 @@ export class MediaService {
       .createQueryBuilder('m')
       .select('DISTINCT m.day', 'day')
       .addSelect('COUNT(*)', 'count')
-      .where('m.year = :year AND m.month = :month', { year, month })
+      .where('m.deleted_at IS NULL')
+      .andWhere('m.year = :year AND m.month = :month', { year, month })
       .groupBy('m.day')
       .orderBy('m.day', 'ASC')
     if (user) applyVisibility(qb, 'm', user)
     return qb.getRawMany()
   }
 
-  async remove(id: string, user?: ScopeUser) {
-    // 先取出路径再条件删除：DELETE ... WHERE id = 影响行数为 0 说明已被其他并发请求删掉，
-    // 直接按幂等处理（返回成功），避免第二次删除抛 EntityNotFound 变成 500。
-    const media = await this.mediaRepository.findOne({
-      where: { id },
-      select: { id: true, originalPath: true, thumbnailPath: true, thumbnails: true, uploadedBy: true },
-    })
-    if (!media) return { message: '媒体已删除' }
-
-    // 仅上传者本人或管理员可删
-    if (user && !canMutate(user, media.uploadedBy)) {
-      throw new ForbiddenException('无权删除该媒体')
+  private unlinkMediaFiles(media: Pick<Media, 'originalPath' | 'thumbnailPath' | 'thumbnails'>) {
+    const paths = [media.originalPath, media.thumbnailPath].filter(Boolean)
+    if (media.thumbnails && typeof media.thumbnails === 'object') {
+      paths.push(...Object.values(media.thumbnails))
     }
-
-    const res = await this.mediaRepository.delete({ id: media.id })
-    if (!res.affected) return { message: '媒体已删除' }
-
-    // 库删成功后再删文件（原图 + 各档缩略图）。文件删除失败只记日志，不回滚数据库：
-    // 库里有记录而文件缺失是「显示破图」，文件残留只是占空间，后者由定期清扫任务处理。
-    const paths = [media.originalPath, media.thumbnailPath]
-    if (media.thumbnails) paths.push(...Object.values(media.thumbnails))
     for (const p of [...new Set(paths)]) {
       try {
         const fp = join(process.cwd(), ...p.replace(/^\/+/, '').split('/'))
@@ -615,7 +642,199 @@ export class MediaService {
         }
       }
     }
+  }
 
-    return { message: '媒体已删除' }
+  /** 软删除：移入回收站保留 30 天，不立即删磁盘文件 */
+  async remove(id: string, user?: ScopeUser) {
+    const media = await this.mediaRepository.findOne({
+      where: { id },
+      select: { id: true, uploadedBy: true, deletedAt: true },
+    })
+    if (!media) return { message: '已移入回收站', softDeleted: true, retentionDays: TRASH_RETENTION_DAYS }
+
+    if (user && !canMutate(user, media.uploadedBy)) {
+      throw new ForbiddenException('无权删除该媒体')
+    }
+    if (media.deletedAt) {
+      return { message: '已在回收站中', softDeleted: true, retentionDays: TRASH_RETENTION_DAYS }
+    }
+
+    await this.mediaRepository.update({ id: media.id }, { deletedAt: new Date() })
+    return { message: '已移入回收站，30 天内可恢复', softDeleted: true, retentionDays: TRASH_RETENTION_DAYS }
+  }
+
+  /** 查询回收站列表（普通成员仅看自己上传的已删除项，管理员可看全部） */
+  async findTrash(user: ScopeUser, page = 1, limit = 50) {
+    const qb = this.mediaRepository
+      .createQueryBuilder('m')
+      .where('m.deleted_at IS NOT NULL')
+      .orderBy('m.deleted_at', 'DESC')
+    if (user.role !== 'ADMIN') {
+      qb.andWhere('m.uploaded_by = :uid', { uid: user.sub })
+    }
+    qb.skip((Math.max(1, page) - 1) * limit).take(Math.min(200, Math.max(1, limit)))
+    const [rows, total] = await qb.getManyAndCount()
+    const now = Date.now()
+    const msPerDay = 24 * 60 * 60 * 1000
+    const items = rows.map((m) => {
+      const elapsed = m.deletedAt ? Math.floor((now - new Date(m.deletedAt).getTime()) / msPerDay) : 0
+      return { ...m, daysLeft: Math.max(0, TRASH_RETENTION_DAYS - elapsed) }
+    })
+    return { items, total, page, limit, retentionDays: TRASH_RETENTION_DAYS }
+  }
+
+  /** 从回收站恢复媒体 */
+  async restore(id: string, user?: ScopeUser) {
+    const media = await this.mediaRepository.findOne({
+      where: { id },
+      select: { id: true, uploadedBy: true, deletedAt: true },
+    })
+    if (!media) throw new NotFoundException('媒体不存在')
+    if (user && !canMutate(user, media.uploadedBy)) {
+      throw new ForbiddenException('无权恢复该媒体')
+    }
+    await this.mediaRepository.update({ id: media.id }, { deletedAt: null })
+    return { id: media.id, restored: true }
+  }
+
+  /** 彻底删除（删库 + 清磁盘文件，不可恢复） */
+  async removePermanent(id: string, user?: ScopeUser) {
+    const media = await this.mediaRepository.findOne({
+      where: { id },
+      select: { id: true, originalPath: true, thumbnailPath: true, thumbnails: true, uploadedBy: true },
+    })
+    if (!media) return { message: '媒体已彻底删除' }
+
+    if (user && !canMutate(user, media.uploadedBy)) {
+      throw new ForbiddenException('无权删除该媒体')
+    }
+
+    const res = await this.mediaRepository.delete({ id: media.id })
+    if (!res.affected) return { message: '媒体已彻底删除' }
+    this.unlinkMediaFiles(media)
+    return { message: '媒体已彻底删除' }
+  }
+
+  /** 清空回收站 */
+  async emptyTrash(user: ScopeUser) {
+    const qb = this.mediaRepository
+      .createQueryBuilder('m')
+      .select(['m.id', 'm.originalPath', 'm.thumbnailPath', 'm.thumbnails'])
+      .where('m.deleted_at IS NOT NULL')
+    if (user.role !== 'ADMIN') {
+      qb.andWhere('m.uploaded_by = :uid', { uid: user.sub })
+    }
+    const items = await qb.getMany()
+    if (!items.length) return { deleted: 0 }
+
+    const ids = items.map((m) => m.id)
+    await this.mediaRepository.delete({ id: In(ids) })
+    for (const m of items) this.unlinkMediaFiles(m)
+    return { deleted: items.length }
+  }
+
+  /** 打包导出 ZIP：按 YYYY/MM/文件名 组织原图，附带 stories.md 与 metadata.json */
+  async exportZip(dto: ExportMediaDto, user: ScopeUser): Promise<{ filename: string; buffer: Buffer; count: number }> {
+    let albumName = ''
+    if (dto.albumId) {
+      const album = await this.assertAlbumAccess(dto.albumId, user)
+      const fullAlbum = await this.mediaRepository.manager.findOne(Album, {
+        where: { id: album.id },
+        select: { name: true },
+      })
+      albumName = fullAlbum?.name || ''
+    }
+
+    const qb = this.mediaRepository
+      .createQueryBuilder('m')
+      .where('m.deleted_at IS NULL')
+      .orderBy('m.taken_at', 'DESC')
+      .take(EXPORT_MAX_ITEMS)
+    applyVisibility(qb, 'm', user)
+
+    if (dto.albumId) {
+      qb.innerJoin(AlbumMedia, 'am', 'am.media_id = m.id AND am.album_id = :albumId', {
+        albumId: dto.albumId,
+      })
+    }
+    if (dto.mediaIds?.length) {
+      qb.andWhere('m.id IN (:...mediaIds)', { mediaIds: dto.mediaIds })
+    }
+
+    const medias = await qb.getMany()
+    if (!medias.length) {
+      throw new BadRequestException('没有可导出的回忆文件')
+    }
+
+    const notes = await this.mediaRepository.manager.find(Note, {
+      where: { mediaId: In(medias.map((m) => m.id)) },
+    })
+    const noteMap = new Map(notes.map((n) => [n.mediaId, n]))
+
+    const entries: ZipEntryInput[] = []
+    const usedNames = new Set<string>()
+    const manifest: Array<Record<string, any>> = []
+    const storyLines: string[] = [
+      `# ${albumName ? `相册「${albumName}」回忆导出` : '家庭回忆录导出'}`,
+      '',
+      `> 导出时间：${new Date().toISOString().slice(0, 10)} · 共 ${medias.length} 条回忆`,
+      '',
+    ]
+
+    for (const m of medias) {
+      const y = String(m.year || new Date(m.takenAt).getFullYear())
+      const mo = String(m.month || new Date(m.takenAt).getMonth() + 1).padStart(2, '0')
+      const baseName = m.filename.replace(/[<>:"/\\|?*]/g, '_')
+      let entryPath = `${y}/${mo}/${baseName}`
+      let dupIdx = 1
+      while (usedNames.has(entryPath)) {
+        const ext = extname(baseName)
+        const stem = ext ? baseName.slice(0, -ext.length) : baseName
+        entryPath = `${y}/${mo}/${stem}_${dupIdx++}${ext}`
+      }
+      usedNames.add(entryPath)
+
+      const abs = join(process.cwd(), ...m.originalPath.replace(/^\/+/, '').split('/'))
+      if (existsSync(abs)) {
+        entries.push({
+          name: entryPath,
+          data: readFileSync(abs),
+          mtime: m.takenAt ? new Date(m.takenAt) : new Date(),
+        })
+      }
+
+      const note = noteMap.get(m.id)
+      manifest.push({
+        id: m.id,
+        file: entryPath,
+        mediaType: m.mediaType,
+        takenAt: m.takenAt,
+        isFavorite: m.isFavorite,
+        aiTags: m.aiTags || [],
+        sceneSummary: m.sceneSummary || null,
+        location: m.location || null,
+        note: note ? { content: note.content, mood: note.mood, tags: note.tags || [] } : null,
+      })
+
+      if (note?.content) {
+        const d = m.takenAt ? new Date(m.takenAt).toISOString().slice(0, 10) : ''
+        storyLines.push(`## ${d} · ${baseName}${note.mood ? ` ${note.mood}` : ''}`)
+        if (note.tags?.length) storyLines.push(`标签：${note.tags.map((t) => `#${t}`).join(' ')}`)
+        storyLines.push('', note.content, '', '---', '')
+      }
+    }
+
+    entries.push({
+      name: 'stories.md',
+      data: Buffer.from(storyLines.join('\n'), 'utf8'),
+    })
+    entries.push({
+      name: 'metadata.json',
+      data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'),
+    })
+
+    const dateTag = new Date().toISOString().slice(0, 10)
+    const filename = `memoir-${albumName ? 'album-' : ''}${dateTag}.zip`
+    return { filename, buffer: buildZipBuffer(entries), count: medias.length }
   }
 }

@@ -9,13 +9,16 @@ import {
   UseInterceptors,
   Query,
   Body,
+  Res,
 } from '@nestjs/common'
+import type { Response } from 'express'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { MediaService } from '@media/media.service'
 import { CurrentUser } from '@common/decorators/current-user.decorator'
 import { AuditLog } from '@common/decorators/audit-log.decorator'
 import { QueryMediaDto } from '@media/dto/query-media.dto'
 import { SetFavoriteDto } from '@media/dto/set-favorite.dto'
+import { ExportMediaDto } from '@media/dto/export-media.dto'
 
 @Controller('media')
 export class MediaController {
@@ -24,8 +27,27 @@ export class MediaController {
   @Post('upload')
   @AuditLog('media', 'upload')
   @UseInterceptors(FileInterceptor('file'))
-  upload(@UploadedFile() file: Express.Multer.File, @CurrentUser() user: any) {
-    return this.mediaService.upload(file, user)
+  upload(
+    @UploadedFile() file: Express.Multer.File,
+    @Query('force') force: string,
+    @CurrentUser() user: any,
+  ) {
+    return this.mediaService.upload(file, user, { force: force === 'true' || force === '1' })
+  }
+
+  // 打包导出 ZIP（原图 + stories.md + metadata.json）
+  @Post('export')
+  @AuditLog('media', 'export_zip')
+  async exportZip(
+    @Body() dto: ExportMediaDto,
+    @CurrentUser() user: any,
+    @Res() res: Response,
+  ) {
+    const { filename, buffer } = await this.mediaService.exportZip(dto || {}, user)
+    res.setHeader('Content-Type', 'application/zip')
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.setHeader('Content-Length', String(buffer.length))
+    res.send(buffer)
   }
 
   @Get()
@@ -61,6 +83,22 @@ export class MediaController {
     return this.mediaService.randomPick(Number(limit) || 20, user)
   }
 
+  // 回收站：必须定义在 @Get(':id') / @Delete(':id') 之前
+  @Get('trash')
+  getTrash(
+    @Query('page') page: string,
+    @Query('limit') limit: string,
+    @CurrentUser() user: any,
+  ) {
+    return this.mediaService.findTrash(user, Number(page) || 1, Number(limit) || 50)
+  }
+
+  @Delete('trash')
+  @AuditLog('media', 'empty_trash')
+  emptyTrash(@CurrentUser() user: any) {
+    return this.mediaService.emptyTrash(user)
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string, @CurrentUser() user: any) {
     return this.mediaService.findOne(id, user)
@@ -85,6 +123,18 @@ export class MediaController {
   @AuditLog('media', 'retag')
   retag(@Param('id') id: string, @CurrentUser() user: any) {
     return this.mediaService.retag(id, user)
+  }
+
+  @Post(':id/restore')
+  @AuditLog('media', 'restore')
+  restore(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.mediaService.restore(id, user)
+  }
+
+  @Delete(':id/permanent')
+  @AuditLog('media', 'delete_permanent')
+  removePermanent(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.mediaService.removePermanent(id, user)
   }
 
   @Delete(':id')

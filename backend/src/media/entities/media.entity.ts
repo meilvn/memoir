@@ -8,6 +8,8 @@ import { Album } from '@albums/entities/album.entity'
 @Index('IDX_media_year_month_day', ['year', 'month', 'day'])
 @Index('IDX_media_album_id', ['albumId'])
 @Index('IDX_media_is_favorite', ['isFavorite'])
+@Index('IDX_media_deleted_at', ['deletedAt'])
+@Index('IDX_media_content_hash', ['contentHash'])
 export class Media {
   @PrimaryGeneratedColumn('uuid')
   id: string
@@ -113,6 +115,14 @@ export class Media {
   @ManyToOne(() => Album, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'album_id' })
   album: Album
+
+  /** 内容 SHA-256 哈希，用于上传去重检测 */
+  @Column({ name: 'content_hash', type: 'varchar', length: 64, nullable: true })
+  contentHash: string | null
+
+  /** 软删除时间：非空表示在回收站中（默认保留 30 天后由定时任务彻底清理） */
+  @Column({ name: 'deleted_at', type: 'datetime', nullable: true })
+  deletedAt: Date | null
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date

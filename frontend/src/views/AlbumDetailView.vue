@@ -37,6 +37,14 @@
         <p class="album-count">共 {{ albumMedia.length }} 张照片</p>
       </div>
       <div class="album-header-actions">
+        <button
+          v-if="albumMedia.length"
+          class="btn btn-secondary"
+          :disabled="exporting"
+          @click="exportAlbumZip"
+        >
+          <AppIcon name="download" :size="14" />{{ exporting ? '打包中…' : '导出 ZIP' }}
+        </button>
         <button class="btn btn-secondary" @click="editAlbum()">
           <AppIcon name="edit" :size="14" />编辑
         </button>
@@ -151,6 +159,7 @@ const loading = ref(false)
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
 const pageDragging = ref(false)
+const exporting = ref(false)
 let dragDepth = 0
 const showAdd = ref(false)
 const adding = ref(false)
@@ -227,6 +236,21 @@ async function executeRemove() {
   }
 }
 
+async function exportAlbumZip() {
+  if (!album.value || exporting.value) return
+  exporting.value = true
+  toast.info(`正在打包相册「${album.value.name}」为 ZIP…`)
+  try {
+    const safe = (album.value.name || 'album').replace(/[<>:"/\\|?*]/g, '_')
+    await mediaApi.exportZip({ albumId: album.value.id }, `${safe}.zip`)
+    toast.success('相册 ZIP 已开始下载')
+  } catch {
+    toast.error('导出失败，请稍后重试')
+  } finally {
+    exporting.value = false
+  }
+}
+
 function openLightbox(i) {
   mediaStore.items = albumMedia.value
   lightboxIndex.value = i
@@ -262,6 +286,7 @@ async function onPageDrop(e) {
   const files = Array.from(e.dataTransfer?.files || []).filter(isMediaFile)
   if (!files.length) return
   let ok = 0
+  let dup = 0
   let fail = 0
   let cursor = 0
   toast.info(`正在上传 ${files.length} 个文件到「${album.value.name}」…`)
@@ -272,8 +297,15 @@ async function onPageDrop(e) {
         const uploaded = await mediaStore.uploadMedia(file)
         if (uploaded?.id) await albumsApi.addMedia(album.value.id, uploaded.id)
         ok++
-      } catch {
-        fail++
+      } catch (err) {
+        const existingId = err?.response?.data?.existingId
+        if (err?.response?.status === 409 && existingId) {
+          // 若照片已在库中，直接帮用户归入当前相册
+          await albumsApi.addMedia(album.value.id, existingId).catch(() => {})
+          dup++
+        } else {
+          fail++
+        }
       }
     }
   }
@@ -281,8 +313,9 @@ async function onPageDrop(e) {
   if (ok) {
     toast.success(`已上传 ${ok} 个回忆并加入「${album.value.name}」`)
     celebrateMascot('upload')
-    await loadAlbumMedia()
   }
+  if (dup) toast.info(`${dup} 个已存在的照片已直接关联到本相册`)
+  if (ok || dup) await loadAlbumMedia()
   if (fail) toast.error(`${fail} 个文件上传失败`)
 }
 

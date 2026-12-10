@@ -123,10 +123,11 @@ export const filesApi = {
 }
 
 export const mediaApi = {
-  upload: (file) => {
+  upload: (file, options = {}) => {
     const form = new FormData()
     form.append('file', file)
     return api.post('/media/upload', form, {
+      params: options.force ? { force: 'true' } : undefined,
       headers: { 'Content-Type': 'multipart/form-data' },
     })
   },
@@ -144,6 +145,23 @@ export const mediaApi = {
   getMonths: (year) => api.get(`/media/months?year=${year}`),
   getDays: (year, month) => api.get(`/media/days?year=${year}&month=${month}`),
   remove: (id) => api.delete(`/media/${id}`),
+  // 回收站
+  getTrash: (params) => api.get('/media/trash', { params }),
+  restore: (id) => api.post(`/media/${id}/restore`),
+  removePermanent: (id) => api.delete(`/media/${id}/permanent`),
+  emptyTrash: () => api.delete('/media/trash'),
+  // 打包导出 ZIP（原图 + stories.md + metadata.json）
+  exportZip: async (payload = {}, fallbackName = 'family-memoir-export.zip') => {
+    const blob = await api.post('/media/export', payload, { responseType: 'blob' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = fallbackName
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  },
 }
 
 export const notesApi = {

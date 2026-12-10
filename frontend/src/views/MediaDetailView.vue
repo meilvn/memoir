@@ -195,7 +195,13 @@
       @favorite-change="onFavChange"
     />
 
-    <ConfirmDialog v-model="deleteOpen" @confirm="executeDelete" />
+    <ConfirmDialog
+      v-model="deleteOpen"
+      title="移入回收站"
+      message="确定将这条回忆移入回收站吗？30 天内可随时恢复。"
+      confirm-text="移入回收站"
+      @confirm="executeDelete"
+    />
   </div>
 </template>
 
@@ -452,7 +458,7 @@ async function executeDelete() {
   if (!media.value) return
   try {
     await mediaStore.removeMedia(media.value.id)
-    toast.success('已删除')
+    toast.success('已移入回收站（30 天内可恢复）')
     router.push('/gallery')
   } catch {
     toast.error('删除失败')
