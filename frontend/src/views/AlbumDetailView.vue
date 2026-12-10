@@ -1,11 +1,17 @@
 <template>
   <div
+    ref="pageRef"
     class="album-detail-page"
     @dragenter.prevent="onPageDragEnter"
     @dragover.prevent="onPageDragOver"
     @dragleave.prevent="onPageDragLeave"
     @drop.prevent="onPageDrop"
   >
+    <div v-if="album" class="print-masthead print-only" aria-hidden="true">
+      <span class="print-masthead-brand">FAMILY KEEPSAKE · 家庭纪念册</span>
+      <span v-if="dateRangeText">{{ dateRangeText }}</span>
+    </div>
+
     <!-- 全屏拖拽上传并自动归入当前相册 -->
     <teleport to="body">
       <transition name="lb">
@@ -29,14 +35,17 @@
         <p class="eyebrow">Album</p>
         <div class="album-title-row">
           <h1 class="album-title serif">{{ album.name }}</h1>
-          <span class="album-tag" :class="album.isPublic ? 'is-public' : 'is-private'">
+          <span class="album-tag no-print" :class="album.isPublic ? 'is-public' : 'is-private'">
             {{ album.isPublic ? '公开相册' : '私密相册' }}
           </span>
         </div>
         <p v-if="album.description" class="album-desc">{{ album.description }}</p>
-        <p class="album-count">共 {{ albumMedia.length }} 张照片</p>
+        <p class="album-count">
+          共 {{ albumMedia.length }} 张照片
+          <span v-if="dateRangeText" class="print-only-inline"> · {{ dateRangeText }}</span>
+        </p>
       </div>
-      <div class="album-header-actions">
+      <div class="album-header-actions no-print">
         <router-link
           v-if="albumMedia.length"
           :to="{ path: '/slideshow', query: { source: 'album', albumId: album.id } }"
@@ -44,6 +53,15 @@
         >
           <AppIcon name="tv" :size="14" />电视放映
         </router-link>
+        <button
+          v-if="albumMedia.length"
+          type="button"
+          class="btn btn-secondary"
+          :disabled="printing"
+          @click="handlePrintAlbum"
+        >
+          <AppIcon name="printer" :size="14" />{{ printing ? '准备排印…' : '打印纪念册' }}
+        </button>
         <button
           v-if="albumMedia.length"
           class="btn btn-secondary"
@@ -103,8 +121,14 @@
 
     <div v-else-if="albumMedia.length" class="masonry-gallery">
       <div v-for="(media, i) in albumMedia" :key="media.id" class="media-card" v-focusable @click="openLightbox(i)">
-        <img :src="mediaStore.getMediaUrl(media.thumbnailPath)" :alt="media.filename" loading="lazy" />
-        <div class="card-overlay">
+        <div class="media-frame">
+          <img
+            :src="mediaStore.getMediaUrl(printReady ? pickPrintThumb(media) : media.thumbnailPath)"
+            :alt="media.filename"
+            :loading="printReady ? 'eager' : 'lazy'"
+          />
+        </div>
+        <div class="card-overlay no-print">
           <span class="type-badge">
             <AppIcon :name="media.mediaType === 'VIDEO' ? 'film' : 'image'" :size="13" />
             {{ media.mediaType === 'VIDEO' ? '视频' : '照片' }}
@@ -113,6 +137,16 @@
             <AppIcon name="close" :size="13" />
           </button>
         </div>
+        <div class="print-caption print-only-flex">
+          <span class="print-caption-meta">
+            <span>{{ formatMediaDate(media.takenAt || media.createdAt) || '家庭留影' }}</span>
+            <span v-if="media.location?.city">· {{ media.location.city }}</span>
+          </span>
+          <span class="print-caption-tags">
+            <span v-if="media.mediaType === 'VIDEO'" class="print-pill">视频</span>
+            <span v-if="media.isFavorite" class="print-pill print-pill-fav">珍藏</span>
+          </span>
+        </div>
       </div>
     </div>
 
@@ -120,6 +154,10 @@
       <div class="empty-icon"><AppIcon name="image" :size="28" /></div>
       <p>相册还是空的，添加一些回忆吧！</p>
     </div>
+
+    <footer v-if="album && albumMedia.length" class="print-colophon print-only serif">
+      <span>《{{ album.name }}》 · 家庭回忆录 · 印制于 {{ printedAt }}</span>
+    </footer>
 
     <Lightbox
       v-model="lightboxOpen"
@@ -142,7 +180,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
 import { albumsApi, mediaApi } from '@/api'
@@ -153,13 +191,17 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import Lightbox from '@/components/Lightbox.vue'
 import { useBreadcrumb } from '@/composables/useBreadcrumb'
 import { celebrateMascot } from '@/composables/useMascot'
+import { usePrintBook, pickPrintThumb, formatPrintDate } from '@/composables/usePrintBook'
 
 const route = useRoute()
 const router = useRouter()
 const mediaStore = useMediaStore()
 const toast = useToast()
 const { setCrumbTitle } = useBreadcrumb()
+const { printing, printReady, printPage } = usePrintBook()
 
+const pageRef = ref(null)
+const printedAt = computed(() => formatPrintDate())
 const album = ref(null)
 const albumMedia = ref([])
 const loading = ref(false)
@@ -240,6 +282,44 @@ async function executeRemove() {
   } finally {
     removeTarget.value = null
     removing.value = false
+  }
+}
+
+function formatMediaDate(dateStr) {
+  if (!dateStr) return ''
+  const d = new Date(dateStr)
+  if (Number.isNaN(d.getTime())) return ''
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}.${m}.${day}`
+}
+
+const dateRangeText = computed(() => {
+  const times = albumMedia.value
+    .map((m) => new Date(m.takenAt || m.createdAt))
+    .filter((d) => !Number.isNaN(d.getTime()))
+    .sort((a, b) => a - b)
+  if (!times.length) return ''
+  const first = times[0]
+  const last = times[times.length - 1]
+  const fmt = (d) => `${d.getFullYear()}年${d.getMonth() + 1}月`
+  const a = fmt(first)
+  const b = fmt(last)
+  return a === b ? a : `${a} — ${b}`
+})
+
+async function handlePrintAlbum() {
+  if (!album.value || !albumMedia.value.length) return
+  const paths = albumMedia.value.map((m) => pickPrintThumb(m)).filter(Boolean)
+  try {
+    await printPage({
+      title: `${album.value.name} - 家庭纪念册`,
+      paths,
+      rootEl: pageRef.value,
+    })
+  } catch {
+    toast.error('准备打印纪念册失败，请稍后重试')
   }
 }
 
@@ -505,8 +585,17 @@ async function addSelected() {
 .album-header-actions {
   display: flex;
   align-items: center;
-  gap: $space-3;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: $space-2;
   flex-shrink: 0;
+
+  .btn {
+    min-height: 38px;
+    padding: 8px 14px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 640px) {
@@ -659,5 +748,126 @@ async function addSelected() {
   backdrop-filter: blur(4px);
   border-radius: $radius-full;
   font-size: $text-xs;
+}
+
+@media print {
+  .album-detail-page {
+    max-width: none;
+    padding: 0;
+  }
+
+  .album-header {
+    display: block;
+    margin-bottom: 18px;
+    padding: 0 0 12px;
+    border-bottom: 1px solid #DDD5CA;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .album-title {
+    font-size: 26px;
+    color: #1C1916;
+  }
+
+  .album-desc {
+    margin-top: 6px;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: #4A453F;
+  }
+
+  .album-count {
+    margin-top: 6px;
+    font-size: 11.5px;
+    color: #6A635B;
+  }
+
+  .masonry-gallery {
+    display: grid !important;
+    columns: auto !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+  }
+
+  .media-card {
+    margin-bottom: 0 !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    border: 1px solid #DDD5CA !important;
+    border-radius: 6px !important;
+    padding: 8px 8px 9px !important;
+    background: #FFFFFF !important;
+    cursor: default;
+
+    &:hover {
+      transform: none;
+      box-shadow: none;
+
+      img {
+        transform: none;
+      }
+    }
+  }
+
+  .media-frame {
+    aspect-ratio: 4 / 3;
+    background: #FAF8F4;
+    border-radius: 4px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+  }
+
+  .print-caption {
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 0 2px;
+    font-size: 11px;
+    color: #4A453F;
+    line-height: 1.4;
+  }
+
+  .print-caption-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .print-caption-tags {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .print-pill {
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    border: 1px solid #DDD5CA;
+    background: #FAF8F4;
+    color: #6A635B;
+  }
+
+  .print-pill-fav {
+    border-color: rgba(184, 90, 54, 0.35);
+    background: rgba(184, 90, 54, 0.08);
+    color: #964526;
+  }
 }
 </style>

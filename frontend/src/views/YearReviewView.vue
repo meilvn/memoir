@@ -1,5 +1,10 @@
 <template>
-  <div class="year-review-page">
+  <div ref="pageRef" class="year-review-page">
+    <div v-if="review.summary.total > 0" class="print-masthead print-only" aria-hidden="true">
+      <span class="print-masthead-brand">FAMILY MEMOIR · 家庭年鉴</span>
+      <span>{{ review.year }} ANNUAL EDITION</span>
+    </div>
+
     <header class="review-head">
       <div class="head-copy">
         <p class="eyebrow">Year in Review · 年度画报</p>
@@ -7,7 +12,7 @@
         <p class="page-sub">翻阅这一年里被镜头留住的光影、故事与足迹</p>
       </div>
 
-      <div class="head-right">
+      <div class="head-right no-print">
         <div v-if="review.availableYears.length" class="year-pills" role="tablist" aria-label="选择年份">
           <button
             v-for="y in review.availableYears"
@@ -22,14 +27,24 @@
             {{ y }}
           </button>
         </div>
-        <router-link
-          v-if="review.summary.total > 0"
-          :to="{ path: '/slideshow', query: { source: 'year', year: String(activeYear) } }"
-          class="btn btn-secondary"
-        >
-          <AppIcon name="tv" :size="15" />
-          <span>放映这一年</span>
-        </router-link>
+        <div v-if="review.summary.total > 0" class="head-actions">
+          <button
+            type="button"
+            class="btn btn-secondary head-action-btn"
+            :disabled="printing"
+            @click="handlePrint"
+          >
+            <AppIcon name="printer" :size="15" />
+            <span>{{ printing ? '准备排印…' : '打印 / PDF' }}</span>
+          </button>
+          <router-link
+            :to="{ path: '/slideshow', query: { source: 'year', year: String(activeYear) } }"
+            class="btn btn-secondary head-action-btn"
+          >
+            <AppIcon name="tv" :size="15" />
+            <span>放映这一年</span>
+          </router-link>
+        </div>
       </div>
     </header>
 
@@ -75,10 +90,10 @@
       </section>
 
       <!-- 十二个月的时光节奏 -->
-      <section class="panel card">
+      <section class="panel card print-avoid-break">
         <div class="panel-head">
           <h2 class="serif">四季与月度节奏</h2>
-          <span class="panel-hint">点击有记录的月份前往画廊</span>
+          <span class="panel-hint no-print">点击有记录的月份前往画廊</span>
         </div>
         <div class="month-bars">
           <button
@@ -156,12 +171,12 @@
       </section>
 
       <!-- 年度精选九宫格 -->
-      <section v-if="review.highlights.length" class="panel card">
+      <section v-if="review.highlights.length" class="panel card print-section-highlights">
         <div class="panel-head">
           <h2 class="serif">年度九宫格高光</h2>
           <button
             type="button"
-            class="link-btn"
+            class="link-btn no-print"
             @click="goGallery({ year: review.year })"
           >
             查看全年 {{ review.summary.total }} 条<AppIcon name="chevronRight" :size="13" />
@@ -176,9 +191,9 @@
             @click="openHighlight(idx)"
           >
             <img
-              :src="mediaStore.getMediaUrl(item.thumbnails?.s400 || item.thumbnailPath)"
+              :src="mediaStore.getMediaUrl(printReady ? pickPrintThumb(item) : (item.thumbnails?.s400 || item.thumbnailPath))"
               :alt="item.filename"
-              loading="lazy"
+              :loading="printReady ? 'eager' : 'lazy'"
             />
             <span v-if="item.isFavorite" class="tile-fav" aria-label="珍藏">
               <AppIcon name="heart" :size="12" />
@@ -189,10 +204,10 @@
       </section>
 
       <!-- 年度精选故事 -->
-      <section v-if="review.stories.length" class="panel card">
+      <section v-if="review.stories.length" class="panel card print-section-stories">
         <div class="panel-head">
           <h2 class="serif">写下的故事</h2>
-          <router-link to="/stories" class="link-btn">
+          <router-link to="/stories" class="link-btn no-print">
             全部故事<AppIcon name="chevronRight" :size="13" />
           </router-link>
         </div>
@@ -205,9 +220,9 @@
           >
             <div class="story-thumb">
               <img
-                :src="mediaStore.getMediaUrl(s.media?.thumbnails?.s400 || s.media?.thumbnailPath)"
+                :src="mediaStore.getMediaUrl(printReady ? pickPrintThumb(s.media) : (s.media?.thumbnails?.s400 || s.media?.thumbnailPath))"
                 :alt="s.media?.filename || '故事配图'"
-                loading="lazy"
+                :loading="printReady ? 'eager' : 'lazy'"
               />
             </div>
             <div class="story-body">
@@ -220,6 +235,10 @@
           </router-link>
         </div>
       </section>
+
+      <footer class="print-colophon print-only serif">
+        <span>{{ review.year }} 年度回忆报告 · 家庭回忆录 · 印制于 {{ printedAt }}</span>
+      </footer>
     </template>
 
     <section v-else class="empty-wrap card">
@@ -244,6 +263,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { mediaApi } from '@/api'
 import { useMediaStore } from '@/stores/media'
 import { prefetchSignedUrls } from '@/composables/useSignedUrl'
+import { usePrintBook, pickPrintThumb, formatPrintDate } from '@/composables/usePrintBook'
 import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
@@ -254,7 +274,10 @@ const route = useRoute()
 const router = useRouter()
 const mediaStore = useMediaStore()
 const toast = useToast()
+const { printing, printReady, printPage } = usePrintBook()
 
+const pageRef = ref(null)
+const printedAt = computed(() => formatPrintDate())
 const loading = ref(true)
 const activeYear = ref(Number(route.query.year) || new Date().getFullYear())
 const lightboxOpen = ref(false)
@@ -339,6 +362,27 @@ function openHighlight(idx) {
   lightboxOpen.value = true
 }
 
+async function handlePrint() {
+  const paths = []
+  for (const m of review.value.highlights || []) {
+    const p = pickPrintThumb(m)
+    if (p) paths.push(p)
+  }
+  for (const s of review.value.stories || []) {
+    const p = pickPrintThumb(s.media)
+    if (p) paths.push(p)
+  }
+  try {
+    await printPage({
+      title: `${review.value.year} 年度回忆报告 - 家庭回忆录`,
+      paths,
+      rootEl: pageRef.value,
+    })
+  } catch {
+    toast.error('准备打印排印失败，请稍后重试')
+  }
+}
+
 function goMonth(month) {
   router.push({ path: '/gallery', query: { year: String(review.value.year), month: String(month) } })
 }
@@ -406,8 +450,25 @@ onMounted(() => {
 .head-right {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: $space-3;
+  width: 100%;
+}
+
+.head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: $space-2;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.head-action-btn {
+  min-height: 38px;
+  padding: 8px 14px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .year-pills {
@@ -798,6 +859,171 @@ onMounted(() => {
 
   .month-bars {
     gap: 4px;
+  }
+}
+
+@media print {
+  .year-review-page {
+    max-width: none;
+    padding-bottom: 0;
+  }
+
+  .review-head {
+    margin-bottom: 14px;
+  }
+
+  .page-title {
+    font-size: 24px;
+  }
+
+  .page-sub {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+
+  .hero-card {
+    grid-template-columns: auto 1fr;
+    gap: 20px;
+    padding: 18px 20px;
+    margin-bottom: 14px;
+    background: #FAF8F4 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .hero-year {
+    font-size: 46px;
+    color: #B85A36;
+  }
+
+  .hero-lead {
+    font-size: 13px;
+    line-height: 1.75;
+    margin-bottom: 12px;
+  }
+
+  .kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding-top: 12px;
+  }
+
+  .kpi dt {
+    font-size: 20px;
+  }
+
+  .panel {
+    padding: 14px 18px;
+    margin-bottom: 14px;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .month-bars {
+    height: 132px;
+    gap: 6px;
+  }
+
+  .month-col {
+    cursor: default;
+
+    .m-track {
+      background: #F2ECE3;
+    }
+
+    .m-fill {
+      background: #D48464;
+    }
+
+    &.peak .m-fill {
+      background: #B85A36;
+    }
+  }
+
+  .keyword-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+
+    .panel {
+      margin-bottom: 0;
+    }
+  }
+
+  .chip {
+    padding: 4px 10px;
+    background: #FAF8F4;
+    border-color: #DDD5CA;
+    color: #1C1916;
+    cursor: default;
+
+    &.chip-primary {
+      background: rgba(184, 90, 54, 0.1);
+      border-color: rgba(184, 90, 54, 0.28);
+      color: #964526;
+    }
+  }
+
+  .print-section-highlights,
+  .print-section-stories {
+    break-before: page;
+    page-break-before: always;
+    padding: 0;
+    border: none !important;
+
+    .panel-head {
+      padding-bottom: 8px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid #DDD5CA;
+    }
+  }
+
+  .highlights-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .highlight-tile {
+    border: 1px solid #DDD5CA;
+    border-radius: 6px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .stories-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .story-card {
+    background: #FFFFFF;
+    border: 1px solid #DDD5CA;
+    border-radius: 6px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .story-thumb {
+    aspect-ratio: 16 / 10;
+    background: #FAF8F4;
+  }
+
+  .story-body {
+    padding: 10px 12px;
+  }
+
+  .story-text {
+    display: block;
+    -webkit-line-clamp: unset;
+    -webkit-box-orient: initial;
+    overflow: visible;
+    font-size: 12px;
+    line-height: 1.7;
+    color: #2B2723;
+    white-space: pre-wrap;
   }
 }
 </style>

@@ -1,0 +1,170 @@
+// ===== 杂志级 PDF 打印样式底座（V3-B）=====
+// 屏幕态隐藏打印专用刊头/刊尾/图注
+.print-only,
+.print-only-flex,
+.print-only-inline {
+  display: none !important;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm 14mm 16mm 14mm;
+  }
+
+  // 无论当前处于深色模式或长辈大字模式，打印态一律切回纸质刊物暖白高对比配色
+  :root,
+  html,
+  html[data-theme='dark'],
+  html[data-elder='on'],
+  html[data-elder='on'][data-theme='dark'] {
+    color-scheme: light !important;
+    font-size: 14px !important;
+    --primary: #B85A36;
+    --primary-rgb: 184, 90, 54;
+    --primary-light: #D48464;
+    --primary-dark: #8F4123;
+    --primary-text: #964526;
+    --primary-text-rgb: 150, 69, 38;
+    --primary-soft: rgba(184, 90, 54, 0.1);
+    --bg-warm: #FFFFFF;
+    --bg-light: #FAF8F4;
+    --bg-card: #FFFFFF;
+    --bg-card-rgb: 255, 255, 255;
+    --text-primary: #1C1916;
+    --text-secondary: #4A453F;
+    --text-muted: #6A635B;
+    --border: #DDD5CA;
+    --border-strong: #C9BEB0;
+    --shadow-sm: none;
+    --shadow-md: none;
+    --shadow-lg: none;
+  }
+
+  // 长辈模式在屏幕端隐藏了眉标，打印刊头需恢复展示
+  html[data-elder='on'] .eyebrow {
+    display: block !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    background-image: none !important;
+    color: #1C1916 !important;
+    min-height: auto !important;
+    line-height: 1.65 !important;
+  }
+
+  #app,
+  .app-wrapper,
+  .app-body,
+  .main-content,
+  .page-container {
+    display: block !important;
+    min-height: auto !important;
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  // 彻底隐藏导航、悬浮助手、提示条、弹窗与交互按钮
+  .navbar,
+  .family-bar,
+  .breadcrumb-bar,
+  .footer,
+  .pet-dock,
+  .pet-wrap,
+  .xt-panel,
+  .cmd-backdrop,
+  .scroll-top,
+  .loading-bar,
+  .Vue-Toastification__container,
+  .modal-overlay,
+  .drop-overlay,
+  .lightbox,
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-only-flex {
+    display: flex !important;
+  }
+
+  .print-only-inline {
+    display: inline-flex !important;
+  }
+
+  a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+
+  .card {
+    background: #FFFFFF !important;
+    border: 1px solid #DDD5CA !important;
+    box-shadow: none !important;
+    cursor: default !important;
+  }
+
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  img {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  // 杂志刊头装饰线
+  .print-masthead {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 8px;
+    margin-bottom: 14px;
+    border-top: 2px solid #B85A36;
+    border-bottom: 1px solid #DDD5CA;
+    padding-top: 8px;
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #6A635B;
+  }
+
+  .print-masthead-brand {
+    color: #964526;
+    font-weight: 600;
+  }
+
+  // 杂志刊尾落款
+  .print-colophon {
+    margin-top: 22px;
+    padding-top: 12px;
+    border-top: 1px solid #DDD5CA;
+    text-align: center;
+    font-size: 11px;
+    color: #6A635B;
+    letter-spacing: 0.08em;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
