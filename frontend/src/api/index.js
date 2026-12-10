@@ -135,6 +135,7 @@ export const mediaApi = {
   getRandom: (limit = 20) => api.get('/media/random', { params: { limit } }),
   getOne: (id) => api.get(`/media/${id}`),
   toggleFavorite: (id) => api.patch(`/media/${id}/favorite`),
+  setFavorite: (id, isFavorite) => api.patch(`/media/${id}/favorite/state`, { isFavorite }),
   retag: (id) => api.post(`/media/${id}/retag`),
   getYears: () => api.get('/media/years'),
   getOnThisDay: () => api.get('/media/on-this-day'),

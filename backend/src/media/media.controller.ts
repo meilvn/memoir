@@ -8,12 +8,14 @@ import {
   UploadedFile,
   UseInterceptors,
   Query,
+  Body,
 } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { MediaService } from '@media/media.service'
 import { CurrentUser } from '@common/decorators/current-user.decorator'
 import { AuditLog } from '@common/decorators/audit-log.decorator'
 import { QueryMediaDto } from '@media/dto/query-media.dto'
+import { SetFavoriteDto } from '@media/dto/set-favorite.dto'
 
 @Controller('media')
 export class MediaController {
@@ -69,6 +71,13 @@ export class MediaController {
   @AuditLog('media', 'toggle_favorite')
   toggleFavorite(@Param('id') id: string, @CurrentUser() user: any) {
     return this.mediaService.toggleFavorite(id, user)
+  }
+
+  // 显式设置收藏状态（幂等），批量场景使用
+  @Patch(':id/favorite/state')
+  @AuditLog('media', 'set_favorite')
+  setFavorite(@Param('id') id: string, @Body() dto: SetFavoriteDto, @CurrentUser() user: any) {
+    return this.mediaService.setFavorite(id, dto.isFavorite, user)
   }
 
   // 手动重试本地 AI 打标

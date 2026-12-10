@@ -634,8 +634,9 @@ function clearSelection() {
 async function batchFavorite() {
   const ids = Array.from(selectedIds.value)
   try {
-    await Promise.all(ids.map((id) => mediaApi.toggleFavorite(id).then((r) => ({ id, fav: r.isFavorite }))))
-    toast.success(`已更新 ${ids.length} 项`)
+    // 显式设为珍藏（true），走幂等接口，重试不会反转状态
+    await Promise.all(ids.map((id) => mediaApi.setFavorite(id, true)))
+    toast.success(`已加入珍藏 ${ids.length} 项`)
     await loadMedia()
     clearSelection()
   } catch {
