@@ -41,7 +41,8 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useAuthStore } from '@/stores/auth'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { mediaApi } from '@/api'
 import AppNavbar from '@/components/AppNavbar.vue'
 import AppFooter from '@/components/AppFooter.vue'
 import AppBreadcrumb from '@/components/AppBreadcrumb.vue'
@@ -53,6 +54,7 @@ import CommandPalette from '@/components/CommandPalette.vue'
 
 const authStore = useAuthStore()
 const route = useRoute()
+const router = useRouter()
 
 const showNavbar = computed(() => authStore.isLoggedIn)
 const showScrollTop = ref(false)
@@ -108,16 +110,38 @@ function scrollToTop() {
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
+let disposeDesktopNav = null
+
 onMounted(() => {
   window.addEventListener('scroll', onScroll, { passive: true })
+  // Electron 桌面端托盘菜单与系统通知跳转联动
+  if (window.electronAPI?.onNavigate) {
+    disposeDesktopNav = window.electronAPI.onNavigate((targetPath) => {
+      if (targetPath && authStore.isLoggedIn) {
+        router.push(targetPath).catch(() => {})
+      }
+    })
+  }
   // 同步一次用户信息，使管理员在后台调整的家庭组及时反映到前端
   if (authStore.isLoggedIn) {
     authStore.fetchMe().catch(() => {})
+    // 桌面端每日一次「历史上的今天」轻柔提醒
+    if (window.electronAPI?.notifyOnThisDay) {
+      mediaApi.getOnThisDay()
+        .then((items) => {
+          const list = Array.isArray(items) ? items : (items?.items || [])
+          if (!list.length) return
+          const years = list.map((m) => m.year).filter(Boolean).sort((a, b) => a - b)
+          window.electronAPI.notifyOnThisDay({ count: list.length, year: years[0] || null }).catch(() => {})
+        })
+        .catch(() => {})
+    }
   }
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', onScroll)
+  if (disposeDesktopNav) disposeDesktopNav()
   clearTimeout(loadingTimer)
 })
 </script>

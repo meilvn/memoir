@@ -20,6 +20,16 @@
         <span class="drop-icon"><AppIcon name="upload" :size="28" /></span>
         <p class="drop-text">拖拽文件或文件夹到这里，或点击选择</p>
         <p class="drop-hint">最多 {{ MAX_COUNT }} 个文件，单文件不超过 50 MB</p>
+        <button
+          v-if="isElectron"
+          type="button"
+          class="btn btn-secondary folder-pick-btn"
+          :disabled="uploading || pickingFolder"
+          @click.stop="pickDesktopFolder"
+        >
+          <AppIcon name="folder" :size="15" />
+          <span>{{ pickingFolder ? '正在扫描文件夹…' : '选择本地文件夹批量导入' }}</span>
+        </button>
       </div>
     </div>
 
@@ -272,6 +282,48 @@ function onSelect(e) {
   e.target.value = ''
 }
 
+// Electron 桌面端原生文件夹批量导入（通过安全 IPC 逐个读取）
+const isElectron = Boolean(typeof window !== 'undefined' && window.electronAPI?.pickMediaFolder)
+const pickingFolder = ref(false)
+
+async function pickDesktopFolder() {
+  if (!isElectron || pickingFolder.value || uploading.value) return
+  pickingFolder.value = true
+  error.value = ''
+  try {
+    const res = await window.electronAPI.pickMediaFolder()
+    if (!res || res.canceled) return
+    if (!res.files?.length) {
+      toast.info('所选文件夹中没有发现可导入的照片或视频')
+      return
+    }
+    const remaining = MAX_COUNT - files.value.length
+    if (remaining <= 0) {
+      error.value = `最多上传 ${MAX_COUNT} 个文件`
+      return
+    }
+    const slice = res.files.slice(0, remaining)
+    const built = []
+    for (const meta of slice) {
+      try {
+        const bytes = await window.electronAPI.readPickedFile(meta.path)
+        const file = new File([bytes], meta.name, { type: meta.mimeType })
+        built.push(file)
+      } catch {
+        // skip single unreadable file
+      }
+    }
+    if (built.length) {
+      addFiles(built)
+      toast.success(`已从文件夹载入 ${built.length} 个回忆文件`)
+    }
+  } catch (err) {
+    toast.error(err?.message || '读取本地文件夹失败')
+  } finally {
+    pickingFolder.value = false
+  }
+}
+
 function removeFile(i) {
   const [removed] = files.value.splice(i, 1)
   revokePreview(removed)
@@ -449,6 +501,13 @@ onBeforeUnmount(() => {
   font-size: $text-sm;
   color: var(--text-muted);
   margin-top: 4px;
+}
+
+.folder-pick-btn {
+  margin-top: $space-3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .sr-only {

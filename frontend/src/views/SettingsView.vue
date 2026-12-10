@@ -252,6 +252,33 @@
       </div>
     </section>
 
+    <!-- 桌面端体验（仅 Electron 客户端显示） -->
+    <section v-if="isElectron" class="settings-section">
+      <h2 class="section-title"><AppIcon name="sparkle" :size="16" />桌面端体验</h2>
+      <div class="settings-card card">
+        <div class="setting-item">
+          <div class="setting-info">
+            <p class="setting-label">关闭窗口时最小化到系统托盘</p>
+            <p class="setting-desc">点击关闭按钮时留在托盘运行，可随时快速打开或退出</p>
+          </div>
+          <label class="toggle">
+            <input v-model="desktopPrefs.minimizeToTray" type="checkbox" @change="saveDesktopPrefs" />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+        <div class="setting-item">
+          <div class="setting-info">
+            <p class="setting-label">每日「历史上的今天」提醒</p>
+            <p class="setting-desc">当往年的今天存有照片时，发送一次轻柔的系统桌面通知</p>
+          </div>
+          <label class="toggle">
+            <input v-model="desktopPrefs.onThisDayNotify" type="checkbox" @change="saveDesktopPrefs" />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+      </div>
+    </section>
+
     <!-- 账号安全 -->
     <section class="settings-section">
       <h2 class="section-title"><AppIcon name="check" :size="16" />账号安全</h2>
@@ -306,6 +333,29 @@ const themeOptions = [
   { value: 'system', label: '跟随系统' },
 ]
 const exportingAll = ref(false)
+const isElectron = Boolean(typeof window !== 'undefined' && window.electronAPI?.isElectron)
+const desktopPrefs = ref({ minimizeToTray: true, onThisDayNotify: true })
+
+async function loadDesktopPrefs() {
+  if (!isElectron || !window.electronAPI?.getPrefs) return
+  try {
+    const res = await window.electronAPI.getPrefs()
+    if (res) desktopPrefs.value = { ...desktopPrefs.value, ...res }
+  } catch {
+    // ignore
+  }
+}
+
+async function saveDesktopPrefs() {
+  if (!isElectron || !window.electronAPI?.setPrefs) return
+  try {
+    const res = await window.electronAPI.setPrefs({ ...desktopPrefs.value })
+    if (res) desktopPrefs.value = { ...desktopPrefs.value, ...res }
+    toast.success('桌面端偏好已保存')
+  } catch {
+    toast.error('保存桌面端偏好失败')
+  }
+}
 
 async function exportAllMemories() {
   if (exportingAll.value) return
@@ -547,6 +597,7 @@ onMounted(() => {
     authStore.fetchMe().catch(() => {})
   }
   loadMyFamily()
+  loadDesktopPrefs()
 })
 
 function onPrefsChange() {
