@@ -367,6 +367,7 @@ import FavoriteButton from '@/components/FavoriteButton.vue'
 import StoryEditModal from '@/components/StoryEditModal.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import GuestHome from '@/components/GuestHome.vue'
+import { celebrateMascot } from '@/composables/useMascot'
 
 gsap.registerPlugin(ScrollTrigger)
 
@@ -944,6 +945,7 @@ async function handleSave(form) {
       extraMediaIds: (editingStory.value.extraMedias || []).map((m) => m.id),
     })
     toast.success('故事已保存')
+    celebrateMascot('story')
     editOpen.value = false
     stories.value = await notesApi.findMy()
   } catch {

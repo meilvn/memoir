@@ -60,7 +60,16 @@
               {{ media.mediaType === 'VIDEO' ? '视频' : '照片' }}
             </p>
             <h1 class="serif">{{ formatDate(media.takenAt) }}</h1>
-            <span class="media-date">{{ media.filename }}</span>
+            <div class="media-sub-row">
+              <span v-if="uploader" class="author-pill" :title="`由 ${uploader.name} 记录`">
+                <span class="author-avatar">
+                  <img v-if="uploader.avatarUrl" :src="uploader.avatarUrl" :alt="uploader.name" />
+                  <template v-else>{{ uploader.initial }}</template>
+                </span>
+                <span>{{ uploader.name }}</span>
+              </span>
+              <span class="media-date">{{ media.filename }}</span>
+            </div>
           </div>
           <div class="info-side">
             <button class="btn btn-ghost download-btn" title="下载原图" @click="downloadMedia">
@@ -198,6 +207,8 @@ import { notesApi, mediaApi } from '@/api'
 import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
 import { useBreadcrumb } from '@/composables/useBreadcrumb'
+import { celebrateMascot } from '@/composables/useMascot'
+import { useFamilyMembers } from '@/composables/useFamilyMembers'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import Lightbox from '@/components/Lightbox.vue'
@@ -207,6 +218,9 @@ const router = useRouter()
 const mediaStore = useMediaStore()
 const toast = useToast()
 const { setCrumbTitle } = useBreadcrumb()
+const { ensureLoaded: ensureFamilyMembers, getAuthor } = useFamilyMembers()
+
+const uploader = computed(() => getAuthor(media.value?.uploadedBy, media.value?.uploader))
 
 const media = ref(null)
 const loading = ref(true)
@@ -286,6 +300,7 @@ function onKeydown(e) {
 }
 
 onMounted(() => {
+  ensureFamilyMembers()
   loadMedia()
   window.addEventListener('keydown', onKeydown)
 })
@@ -360,6 +375,7 @@ async function saveNote() {
       extraMediaIds: note.value?.extraMediaIds || [],
     })
     toast.success('备注已保存')
+    celebrateMascot('story')
     editingNote.value = false
     await loadNote()
   } catch (err) {
@@ -608,16 +624,58 @@ async function executeDelete() {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: $space-4;
+  gap: $space-3;
 
   h1 {
-    font-size: $text-2xl;
+    font-size: $text-xl;
     font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+
+  .media-sub-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+  }
+
+  .author-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px 2px 3px;
+    border-radius: $radius-full;
+    background: var(--bg-light);
+    color: var(--text-secondary);
+    font-size: $text-xs;
+    font-weight: 500;
+  }
+
+  .author-avatar {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--primary);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 600;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    flex-shrink: 0;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
   }
 
   .media-date {
     display: block;
-    margin-top: 4px;
     color: var(--text-muted);
     font-size: $text-xs;
     letter-spacing: 0.04em;
@@ -628,8 +686,12 @@ async function executeDelete() {
 .info-side {
   display: flex;
   align-items: center;
-  gap: $space-3;
+  gap: $space-1;
   flex-shrink: 0;
+
+  .btn-ghost {
+    padding: 7px 8px;
+  }
 
   .download-btn {
     color: var(--text-muted);

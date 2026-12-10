@@ -3,7 +3,13 @@
     <!-- 访客顶栏 -->
     <header class="topbar">
       <router-link to="/" class="brand">
-        <span class="brand-mark"><AppIcon name="home" :size="17" /></span>
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+            <rect x="3" y="4" width="18" height="16" rx="3" fill="#FFF7F0" />
+            <circle cx="8.6" cy="9.4" r="1.8" fill="#E09B7D" />
+            <path d="M5.5 16.5L10.2 11.8L13.5 14.8L15.8 12.6L18.5 16.5H5.5Z" fill="#A85635" />
+          </svg>
+        </span>
         <span>家庭回忆录</span>
       </router-link>
       <div class="topbar-actions">
@@ -187,11 +193,12 @@ import AppIcon from '@/components/AppIcon.vue'
 .brand-mark {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
-  background: var(--primary);
+  border-radius: 9px;
+  background: linear-gradient(145deg, var(--primary-light) 0%, var(--primary) 52%, var(--primary-dark) 100%);
   color: #fff;
   display: grid;
   place-items: center;
+  box-shadow: 0 2px 6px rgba(var(--primary-rgb), 0.28);
 }
 
 .topbar-actions {

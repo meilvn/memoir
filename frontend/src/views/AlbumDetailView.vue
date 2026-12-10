@@ -1,5 +1,29 @@
 <template>
-  <div class="album-detail-page">
+  <div
+    class="album-detail-page"
+    @dragenter.prevent="onPageDragEnter"
+    @dragover.prevent="onPageDragOver"
+    @dragleave.prevent="onPageDragLeave"
+    @drop.prevent="onPageDrop"
+  >
+    <!-- 全屏拖拽上传并自动归入当前相册 -->
+    <teleport to="body">
+      <transition name="lb">
+        <div
+          v-if="pageDragging && album"
+          class="drop-overlay"
+          @dragover.prevent
+          @dragleave.prevent="onPageDragLeave"
+          @drop.prevent="onPageDrop"
+        >
+          <div class="drop-overlay-card">
+            <span class="drop-overlay-icon"><AppIcon name="upload" :size="28" /></span>
+            <p class="drop-overlay-title serif">松开即可上传到「{{ album.name }}」</p>
+            <p class="drop-overlay-sub">照片与视频上传后将自动归入此相册</p>
+          </div>
+        </div>
+      </transition>
+    </teleport>
     <header class="album-header" v-if="album">
       <div class="album-header-main">
         <p class="eyebrow">Album</p>
@@ -113,6 +137,7 @@ import AlbumFormModal from '@/components/AlbumFormModal.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import Lightbox from '@/components/Lightbox.vue'
 import { useBreadcrumb } from '@/composables/useBreadcrumb'
+import { celebrateMascot } from '@/composables/useMascot'
 
 const route = useRoute()
 const router = useRouter()
@@ -125,6 +150,8 @@ const albumMedia = ref([])
 const loading = ref(false)
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
+const pageDragging = ref(false)
+let dragDepth = 0
 const showAdd = ref(false)
 const adding = ref(false)
 const savingAdd = ref(false)
@@ -206,6 +233,59 @@ function openLightbox(i) {
   lightboxOpen.value = true
 }
 
+const MEDIA_FILE_EXT = /\.(jpe?g|png|gif|webp|bmp|mp4|mov|mkv|webm|avi|m4v)$/i
+function isMediaFile(file) {
+  const t = file?.type || ''
+  if (t.startsWith('image/') || t.startsWith('video/')) return true
+  return MEDIA_FILE_EXT.test(file?.name || '')
+}
+function hasFileTransfer(e) {
+  return Array.from(e.dataTransfer?.types || []).includes('Files')
+}
+function onPageDragEnter(e) {
+  if (!album.value || !hasFileTransfer(e)) return
+  dragDepth++
+  pageDragging.value = true
+}
+function onPageDragOver(e) {
+  if (!album.value || !hasFileTransfer(e)) return
+  pageDragging.value = true
+}
+function onPageDragLeave() {
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) pageDragging.value = false
+}
+async function onPageDrop(e) {
+  dragDepth = 0
+  pageDragging.value = false
+  if (!album.value) return
+  const files = Array.from(e.dataTransfer?.files || []).filter(isMediaFile)
+  if (!files.length) return
+  let ok = 0
+  let fail = 0
+  let cursor = 0
+  toast.info(`正在上传 ${files.length} 个文件到「${album.value.name}」…`)
+  async function worker() {
+    while (cursor < files.length) {
+      const file = files[cursor++]
+      try {
+        const uploaded = await mediaStore.uploadMedia(file)
+        if (uploaded?.id) await albumsApi.addMedia(album.value.id, uploaded.id)
+        ok++
+      } catch {
+        fail++
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, files.length) }, () => worker()))
+  if (ok) {
+    toast.success(`已上传 ${ok} 个回忆并加入「${album.value.name}」`)
+    celebrateMascot('upload')
+    await loadAlbumMedia()
+  }
+  if (fail) toast.error(`${fail} 个文件上传失败`)
+}
+
 function closeAdd() {
   showAdd.value = false
   selected.value = new Set()
@@ -267,6 +347,51 @@ async function addSelected() {
 </script>
 
 <style scoped lang="scss">
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  display: grid;
+  place-items: center;
+  padding: $space-5;
+  background: rgba(28, 25, 22, 0.56);
+  backdrop-filter: blur(6px);
+}
+
+.drop-overlay-card {
+  width: min(440px, 92vw);
+  padding: $space-7 $space-6;
+  border-radius: $radius-lg;
+  border: 2px dashed var(--primary);
+  background: var(--bg-card);
+  box-shadow: $shadow-lg;
+  text-align: center;
+  pointer-events: none;
+}
+
+.drop-overlay-icon {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto $space-4;
+  border-radius: 50%;
+  background: $primary-soft;
+  color: var(--primary);
+  display: grid;
+  place-items: center;
+}
+
+.drop-overlay-title {
+  font-size: $text-xl;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: $space-2;
+}
+
+.drop-overlay-sub {
+  font-size: $text-sm;
+  color: var(--text-secondary);
+}
+
 .album-detail-page {
   max-width: 1100px;
   margin: 0 auto;

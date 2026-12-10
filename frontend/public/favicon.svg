@@ -1,12 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
-  <!-- 纸色圆角底 -->
-  <rect width="48" height="48" rx="11" fill="#FAF7F2"/>
-  <!-- 陶土色相框 -->
-  <rect x="7.5" y="7.5" width="33" height="33" rx="7" stroke="#C96F4A" stroke-width="2.6"/>
-  <!-- 照片内容：远山与太阳 -->
-  <circle cx="18.5" cy="18" r="2.6" fill="#E09B7D"/>
-  <path d="M11 32.5l7.2-8.4 5.4 6 4.6-5.2 8.8 10H11z" fill="#C96F4A" fill-opacity="0.22"/>
-  <path d="M13.5 35l6.2-7.2 4.7 5.2 4-4.5 7.6 8.5h-22.5z" fill="#C96F4A"/>
-  <!-- 珍藏之心 -->
-  <path d="M33.6 15.4c-2-2-5.2-2-7.2 0l-1.4 1.4-1.4-1.4c-2-2-5.2-2-7.2 0s-2 5.2 0 7.2l8.6 8.6 8.6-8.6c2-2 2-5.2 0-7.2z" fill="#C96F4A"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="gWarm" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E7A17E" />
+      <stop offset="55%" stop-color="#CF7A54" />
+      <stop offset="100%" stop-color="#B85A38" />
+    </linearGradient>
+    <radialGradient id="gGlow" cx="28%" cy="18%" r="65%">
+      <stop offset="0%" stop-color="#FFF5EC" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#FFF5EC" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#gWarm)" />
+  <rect width="512" height="512" rx="116" fill="url(#gGlow)" />
+  <rect x="116" y="158" width="288" height="228" rx="30" fill="#7A3319" opacity="0.2" />
+  <rect x="112" y="142" width="288" height="228" rx="30" fill="#FFF7F0" />
+  <circle cx="190" cy="204" r="24" fill="#E8A987" />
+  <path d="M352 184 c-7-7-18-7-25 0 l-3 3 -3-3 c-7-7-18-7-25 0 -7 7-7 18 0 25 l28 26 28-26 c7-7 7-18 0-25 z" fill="#A85635" opacity="0.92" />
+  <path d="M138 314 L208 246 L256 290 L300 254 L374 314 Z" fill="#C96F4A" opacity="0.24" />
+  <path d="M138 336 L198 276 L250 318 L296 280 L374 336 Q374 344 364 344 L148 344 Q138 344 138 336 Z" fill="#C96F4A" />
 </svg>

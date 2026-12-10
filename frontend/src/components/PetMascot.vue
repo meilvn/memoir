@@ -1,8 +1,37 @@
 <template>
+  <!-- 贴边休眠态（或小屏默认收纳态）：不遮挡页面内容，点击立即唤醒并展开小陶对话 -->
+  <button
+    v-if="visible && isDockedEffective && !panelOpen"
+    type="button"
+    class="pet-dock"
+    aria-label="唤醒小陶助手"
+    title="点击唤醒小陶助手"
+    @click="wakeFromDock"
+  >
+    <span class="dock-cap" aria-hidden="true" />
+    <span class="dock-label">小陶</span>
+  </button>
+
   <!-- 小陶本体兼助手入口：单击 emit('activate')，拖拽仅移动位置 -->
-  <button v-if="visible" ref="el" type="button" class="pet"
+  <div
+    v-else-if="visible"
+    ref="el"
+    class="pet-wrap"
+    :class="{ 'is-open': panelOpen }"
+    :style="{ left: pos.x + 'px', top: pos.y + 'px', right: 'auto', bottom: 'auto' }"
+  >
+    <button
+      v-if="!panelOpen && !isMobile"
+      type="button"
+      class="pet-dock-btn"
+      title="贴边收起小陶"
+      aria-label="贴边收起小陶"
+      @click.stop="dockPet"
+    >
+      ×
+    </button>
+    <button type="button" class="pet"
        :class="[`c-${color}`, state, { dragging, wiggle, 'is-open': panelOpen }]"
-       :style="{ left: pos.x + 'px', top: pos.y + 'px', right: 'auto', bottom: 'auto' }"
        :aria-label="panelOpen ? '收起小陶助手' : '呼叫小陶助手'"
        :aria-expanded="panelOpen ? 'true' : 'false'"
        :title="panelOpen ? '收起小陶' : '点我叫小陶帮忙找回忆'"
@@ -76,13 +105,15 @@
     <i v-if="state === 'sleep'" class="zzz">z z z</i>
     <i v-if="hearts" class="heart-pop">♥</i>
     <i v-if="state === 'dizzy'" class="stars">✦ ✦ ✦</i>
-  </button>
+    </button>
+  </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { onMascotCelebrate } from '@/composables/useMascot'
 
 const props = defineProps({
   color: { type: String, default: 'cream' },
@@ -102,6 +133,32 @@ const hearts = ref(false)
 const dragging = ref(false)
 const wiggle = ref(false)
 const pos = ref({ x: 0, y: 0 })
+const DOCK_KEY = 'xiaotao-docked'
+const docked = ref(localStorage.getItem(DOCK_KEY) === '1')
+const isMobile = ref(typeof window !== 'undefined' && window.innerWidth <= 640)
+const isDockedEffective = computed(() => docked.value || isMobile.value)
+
+function dockPet() {
+  docked.value = true
+  localStorage.setItem(DOCK_KEY, '1')
+}
+
+function wakeFromDock() {
+  if (!isMobile.value) {
+    docked.value = false
+    localStorage.setItem(DOCK_KEY, '0')
+  }
+  pos.value = { x: Math.max(16, window.innerWidth - 78), y: Math.max(80, window.innerHeight - 128) }
+  onTrigger()
+}
+
+function onViewportResize() {
+  isMobile.value = window.innerWidth <= 640
+  pos.value = {
+    x: Math.max(0, Math.min(window.innerWidth - 70, pos.value.x)),
+    y: Math.max(64, Math.min(window.innerHeight - 80, pos.value.y)),
+  }
+}
 
 // 面板状态 → 表情：thinking 持续摇头，speaking 复用 happy
 const STATE_MAP = { thinking: 'thinking', speaking: 'happy', idle: 'idle', happy: 'happy', shy: 'shy', dizzy: 'dizzy', sleep: 'sleep' }
@@ -169,13 +226,17 @@ function onMove(e) {
   pet.style.setProperty('--py', py.toFixed(2) + 'px')
 }
 
-function onWindowClick(e) {
-  if (el.value && el.value.contains(e.target)) return
-  if (state.value === 'dizzy') return
+// 仅在正向时刻（收藏、上传成功、写完故事）开心互动，避免全局点击反复冒红心分神
+function onCelebrate() {
+  if (state.value === 'dizzy' || isDockedEffective.value) return
   wake()
+  state.value = 'happy'
   hearts.value = false
   requestAnimationFrame(() => { hearts.value = true })
-  setTimeout(() => (hearts.value = false), 900)
+  setTimeout(() => {
+    hearts.value = false
+    if (state.value === 'happy') state.value = 'idle'
+  }, 900)
 }
 
 function onEnterPet() {
@@ -263,27 +324,105 @@ function scheduleWiggle() {
   }, 5000 + Math.random() * 3000)
 }
 
+let offCelebrate = null
+
 onMounted(() => {
   pos.value = { x: window.innerWidth - 78, y: window.innerHeight - 128 }
   window.addEventListener('mousemove', onMove, { passive: true })
-  window.addEventListener('click', onWindowClick)
+  window.addEventListener('resize', onViewportResize, { passive: true })
+  offCelebrate = onMascotCelebrate(onCelebrate)
   scheduleWiggle()
   setIdleTimer()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('mousemove', onMove)
-  window.removeEventListener('click', onWindowClick)
+  window.removeEventListener('resize', onViewportResize)
+  offCelebrate?.()
   clearInterval(wiggleTimer)
   clearTimeout(idleTimer)
 })
 </script>
 
 <style scoped>
-.pet {
+.pet-wrap {
   position: fixed;
   width: 64px;
   height: 70px;
   z-index: 900;
+}
+.pet-wrap.is-open { z-index: 950; }
+
+.pet-dock-btn {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 8;
+  opacity: 0;
+  transform: scale(0.85);
+  transition: opacity 0.16s ease, transform 0.16s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.pet-wrap:hover .pet-dock-btn,
+.pet-dock-btn:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+.pet-dock-btn:hover {
+  color: var(--primary-text);
+  border-color: var(--primary);
+}
+
+/* 贴边休眠胶囊：安静贴在右边沿，不遮挡照片与底部栏 */
+.pet-dock {
+  position: fixed;
+  right: 0;
+  bottom: 92px;
+  z-index: 890;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px 7px 10px;
+  border: 1px solid var(--border);
+  border-right: none;
+  border-radius: 999px 0 0 999px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  opacity: 0.86;
+  transition: opacity 0.16s ease, transform 0.16s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.pet-dock:hover {
+  opacity: 1;
+  color: var(--primary-text);
+  border-color: var(--primary);
+  transform: translateX(-2px);
+}
+.dock-cap {
+  width: 14px;
+  height: 12px;
+  border-radius: 9px 9px 4px 4px;
+  background: linear-gradient(180deg, var(--primary) 0 60%, #f7eedd 60% 100%);
+  box-shadow: 0 1px 3px rgba(90, 50, 20, 0.22);
+  flex-shrink: 0;
+}
+
+.pet {
+  position: relative;
+  width: 64px;
+  height: 70px;
   cursor: grab;
   user-select: none;
   touch-action: none;
@@ -297,7 +436,6 @@ onBeforeUnmount(() => {
   -webkit-tap-highlight-color: transparent;
 }
 .pet:active { cursor: grabbing; }
-/* 面板打开时压到面板之上，保证入口始终可见、可再次点击收起 */
 .pet.is-open { z-index: 950; }
 /* 只给键盘操作留可见焦点，鼠标点击不显示描边（否则会像一圈脏边框） */
 .pet:focus { outline: none; }

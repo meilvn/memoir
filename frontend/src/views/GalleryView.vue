@@ -1,5 +1,29 @@
 <template>
-  <div class="gallery-page">
+  <div
+    class="gallery-page"
+    @dragenter.prevent="onPageDragEnter"
+    @dragover.prevent="onPageDragOver"
+    @dragleave.prevent="onPageDragLeave"
+    @drop.prevent="onPageDrop"
+  >
+    <!-- 全屏拖拽上传蒙层 -->
+    <teleport to="body">
+      <transition name="fade">
+        <div
+          v-if="pageDragging"
+          class="drop-overlay"
+          @dragover.prevent
+          @dragleave.prevent="onPageDragLeave"
+          @drop.prevent="onPageDrop"
+        >
+          <div class="drop-overlay-card">
+            <span class="drop-overlay-icon"><AppIcon name="upload" :size="28" /></span>
+            <p class="drop-overlay-title serif">松开即可上传到回忆画廊</p>
+            <p class="drop-overlay-sub">支持批量拖入照片或视频，自动并发上传</p>
+          </div>
+        </div>
+      </transition>
+    </teleport>
     <GalleryToolbar
       v-model:keyword="keyword"
       v-model:filter-type="filterType"
@@ -178,6 +202,7 @@ import { mediaApi, notesApi, albumsApi } from '@/api'
 
 defineOptions({ name: 'GalleryView' })
 import { useToast } from 'vue-toastification'
+import { celebrateMascot } from '@/composables/useMascot'
 import AppIcon from '@/components/AppIcon.vue'
 import Lightbox from '@/components/Lightbox.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
@@ -223,6 +248,9 @@ const selectedIds = ref(new Set())
 const hasMore = ref(true)
 const currentPage = ref(1)
 const columnCount = ref(4)
+const pageDragging = ref(false)
+const batchDownloading = ref(false)
+let dragDepth = 0
 let lastSelectedIndex = -1
 const scrollSentinel = ref(null)
 let observer = null
@@ -539,20 +567,73 @@ async function loadMedia(reset = true) {
   }
 }
 
+const MEDIA_FILE_EXT = /\.(jpe?g|png|gif|webp|bmp|mp4|mov|mkv|webm|avi|m4v)$/i
+
+function isMediaFile(file) {
+  const t = file?.type || ''
+  if (t.startsWith('image/') || t.startsWith('video/')) return true
+  return MEDIA_FILE_EXT.test(file?.name || '')
+}
+
+function hasFileTransfer(e) {
+  return Array.from(e.dataTransfer?.types || []).includes('Files')
+}
+
+function onPageDragEnter(e) {
+  if (!hasFileTransfer(e)) return
+  dragDepth++
+  pageDragging.value = true
+}
+
+function onPageDragOver(e) {
+  if (!hasFileTransfer(e)) return
+  pageDragging.value = true
+}
+
+function onPageDragLeave() {
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) pageDragging.value = false
+}
+
+async function onPageDrop(e) {
+  dragDepth = 0
+  pageDragging.value = false
+  const dropped = Array.from(e.dataTransfer?.files || []).filter(isMediaFile)
+  if (!dropped.length) return
+  await uploadFilesBatch(dropped)
+}
+
+async function uploadFilesBatch(fileList) {
+  const files = Array.from(fileList || []).filter(isMediaFile)
+  if (!files.length) return
+  let ok = 0
+  let fail = 0
+  let cursor = 0
+  toast.info(`正在上传 ${files.length} 个文件…`)
+  async function worker() {
+    while (cursor < files.length) {
+      const file = files[cursor++]
+      try {
+        await mediaStore.uploadMedia(file)
+        ok++
+      } catch {
+        fail++
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, files.length) }, () => worker()))
+  if (ok) {
+    toast.success(`成功上传 ${ok} 个回忆`)
+    celebrateMascot('upload')
+  }
+  if (fail) toast.error(`${fail} 个文件上传失败`)
+  await loadMedia(true)
+}
+
 async function handleUpload(e) {
   const files = e.target.files
   if (!files?.length) return
-
-  for (const file of files) {
-    try {
-      toast.info('上传中...')
-      await mediaStore.uploadMedia(file)
-      toast.success('上传成功！')
-    } catch (err) {
-      toast.error(err?.response?.data?.message || '上传失败')
-    }
-  }
-  await loadMedia()
+  await uploadFilesBatch(files)
 }
 
 function openLightbox(i) {
@@ -622,20 +703,34 @@ async function batchFavorite() {
   }
 }
 
-function batchDownload() {
+async function batchDownload() {
+  if (batchDownloading.value) return
   const ids = Array.from(selectedIds.value)
   const mediaItems = items.value.filter((m) => ids.includes(m.id))
-  mediaItems.forEach((m) => {
-    const url = mediaStore.getMediaUrl(m.originalPath)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = m.filename
-    a.target = '_blank'
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-  })
-  toast.success(`开始下载 ${mediaItems.length} 个文件`)
+  if (!mediaItems.length) return
+  batchDownloading.value = true
+  toast.info(`开始分批下载 ${mediaItems.length} 个文件…`)
+  try {
+    // 间隔 260ms 触发，避免现代浏览器拦截瞬时多文件下载
+    for (let i = 0; i < mediaItems.length; i++) {
+      const m = mediaItems[i]
+      const url = mediaStore.getMediaUrl(m.originalPath)
+      if (url) {
+        const a = document.createElement('a')
+        a.href = url
+        a.download = m.filename
+        document.body.appendChild(a)
+        a.click()
+        document.body.removeChild(a)
+      }
+      if (i < mediaItems.length - 1) {
+        await new Promise((r) => setTimeout(r, 260))
+      }
+    }
+    toast.success(`已触发 ${mediaItems.length} 个文件下载`)
+  } finally {
+    batchDownloading.value = false
+  }
 }
 
 async function openAlbumPicker() {
@@ -822,6 +917,52 @@ async function executeDelete() {
 
 .empty-icon {
   color: var(--text-muted);
+}
+
+/* ===== 全屏拖拽上传蒙层 ===== */
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  display: grid;
+  place-items: center;
+  padding: $space-5;
+  background: rgba(28, 25, 22, 0.56);
+  backdrop-filter: blur(6px);
+}
+
+.drop-overlay-card {
+  width: min(440px, 92vw);
+  padding: $space-7 $space-6;
+  border-radius: $radius-lg;
+  border: 2px dashed var(--primary);
+  background: var(--bg-card);
+  box-shadow: $shadow-lg;
+  text-align: center;
+  pointer-events: none;
+}
+
+.drop-overlay-icon {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto $space-4;
+  border-radius: 50%;
+  background: $primary-soft;
+  color: var(--primary);
+  display: grid;
+  place-items: center;
+}
+
+.drop-overlay-title {
+  font-size: $text-xl;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: $space-2;
+}
+
+.drop-overlay-sub {
+  font-size: $text-sm;
+  color: var(--text-secondary);
 }
 
 /* ===== 批量加入相册弹层 ===== */

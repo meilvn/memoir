@@ -30,9 +30,9 @@ $accent-pink: #FFD1DC;
 $border: #E5DDD2;
 $border-strong: #D0C4B5;
 
-// ----- 字体 -----
-$font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', serif;
-$font-sans: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+// ----- 字体（无外网或 Electron 离线时优先回落到柔和书卷中文衬线，避免生硬宋体） -----
+$font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'LXGW WenKai', 'STSong', 'Songti SC', 'Kaiti SC', 'FangSong', 'SimSun', serif;
+$font-sans: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI', sans-serif;
 $font-mono: 'SF Mono', 'Consolas', 'Liberation Mono', 'Courier New', monospace;
 
 // ----- 响应式断点（统一三档，替代原先 640·720·768·900·1200 混用）-----

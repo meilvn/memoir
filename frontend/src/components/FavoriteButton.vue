@@ -13,6 +13,7 @@
 import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
 import { mediaApi } from '@/api'
+import { celebrateMascot } from '@/composables/useMascot'
 
 const props = defineProps({
   // 当前收藏状态（由父组件传入，保持单一数据源）
@@ -35,7 +36,10 @@ async function toggle() {
     const actual = res.isFavorite ?? next
     if (actual !== next) emit('update:modelValue', actual)
     emit('change', actual)
-    if (actual) toast.success('已加入珍藏')
+    if (actual) {
+      toast.success('已加入珍藏')
+      celebrateMascot('favorite')
+    }
   } catch {
     emit('update:modelValue', !next)
     toast.error('操作失败，请重试')

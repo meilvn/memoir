@@ -6,6 +6,9 @@
       <span class="fs-text">
         你还没有加入家庭组，<strong>目前上传的照片只有你自己能看到</strong>
       </span>
+      <router-link to="/settings" class="fs-action">
+        去设置了解<AppIcon name="chevronRight" :size="12" />
+      </router-link>
       <button class="fs-close" aria-label="关闭提示" @click="dismiss">
         <AppIcon name="close" :size="13" />
       </button>
@@ -54,6 +57,25 @@ watch(
   strong {
     font-weight: 600;
     color: var(--text-primary);
+  }
+}
+
+.fs-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 9px;
+  border-radius: $radius-full;
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  color: var(--warning);
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.12s $ease-out;
+
+  &:hover {
+    background: color-mix(in srgb, var(--warning) 24%, transparent);
+    color: var(--warning);
   }
 }
 

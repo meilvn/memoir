@@ -33,6 +33,13 @@
             <div class="story-content">
               <p class="story-text">{{ story.content }}</p>
               <div class="story-meta">
+                <span v-if="storyAuthor(story)" class="story-author">
+                  <span class="story-author-dot">
+                    <img v-if="storyAuthor(story).avatarUrl" :src="storyAuthor(story).avatarUrl" :alt="storyAuthor(story).name" />
+                    <template v-else>{{ storyAuthor(story).initial }}</template>
+                  </span>
+                  {{ storyAuthor(story).name }}
+                </span>
                 <span v-if="story.mood" class="story-mood">{{ story.mood }}</span>
                 <span class="story-date">{{ formatDate(story.media?.takenAt) }}</span>
               </div>
@@ -150,10 +157,17 @@ import AppIcon from '@/components/AppIcon.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import StoryEditModal from '@/components/StoryEditModal.vue'
 import EmptyMascot from '@/components/EmptyMascot.vue'
+import { celebrateMascot } from '@/composables/useMascot'
+import { useFamilyMembers } from '@/composables/useFamilyMembers'
 
 const mediaStore = useMediaStore()
 const router = useRouter()
 const toast = useToast()
+const { ensureLoaded: ensureFamilyMembers, getAuthor } = useFamilyMembers()
+
+function storyAuthor(story) {
+  return getAuthor(story?.userId || story?.media?.uploadedBy, story?.user)
+}
 
 const stories = ref([])
 const loading = ref(false)
@@ -280,6 +294,7 @@ async function handleSave(form) {
       extraMediaIds: (editingStory.value.extraMedias || []).map((m) => m.id),
     })
     toast.success('故事已保存')
+    celebrateMascot('story')
     editOpen.value = false
     stories.value = await notesApi.findMy()
   } catch {
@@ -308,7 +323,10 @@ async function loadStories() {
   }
 }
 
-onMounted(loadStories)
+onMounted(() => {
+  ensureFamilyMembers()
+  loadStories()
+})
 
 function goDetail(mediaId) {
   router.push(`/media/${mediaId}`)
@@ -673,6 +691,35 @@ $delete-width: 84px;
 // 写故事按钮
 .write-btn {
   flex-shrink: 0;
+}
+
+.story-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: $text-xs;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.story-author-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
 }
 
 // 照片选择器

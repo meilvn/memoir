@@ -23,6 +23,40 @@
       </div>
     </div>
 
+    <!-- 可选：顺手归入相册 -->
+    <div v-if="albums.length && (files.length || !lastUploadedCount)" class="album-assign">
+      <div class="assign-label">
+        <AppIcon name="folder" :size="15" />
+        <span>上传后顺手归入相册（可选）</span>
+      </div>
+      <div class="assign-chips" role="radiogroup" aria-label="选择目标相册">
+        <button
+          type="button"
+          class="assign-chip"
+          :class="{ active: !selectedAlbumId }"
+          :disabled="uploading"
+          role="radio"
+          :aria-checked="!selectedAlbumId"
+          @click="selectedAlbumId = ''"
+        >
+          仅存画廊
+        </button>
+        <button
+          v-for="al in albums"
+          :key="al.id"
+          type="button"
+          class="assign-chip"
+          :class="{ active: selectedAlbumId === al.id }"
+          :disabled="uploading"
+          role="radio"
+          :aria-checked="selectedAlbumId === al.id"
+          @click="selectedAlbumId = al.id"
+        >
+          {{ al.name }}
+        </button>
+      </div>
+    </div>
+
     <!-- 已选文件预览 -->
     <div v-if="files.length" class="preview-section">
       <div class="preview-head">
@@ -56,11 +90,15 @@
     <div v-if="lastUploadedCount > 0 && !files.length && !uploading" class="upload-done">
       <div class="done-text">
         <AppIcon name="check" :size="18" class="done-icon" />
-        <span>已成功上传 <strong>{{ lastUploadedCount }}</strong> 个回忆</span>
+        <span>
+          已成功上传 <strong>{{ lastUploadedCount }}</strong> 个回忆
+          <template v-if="lastAlbumName">，并加入相册「<strong>{{ lastAlbumName }}</strong>」</template>
+        </span>
       </div>
       <div class="done-actions">
         <button type="button" class="btn btn-secondary" @click="triggerInput">继续上传</button>
-        <router-link to="/gallery" class="btn btn-primary">前往画廊</router-link>
+        <router-link v-if="lastAlbumId" :to="`/albums/${lastAlbumId}`" class="btn btn-primary">查看相册</router-link>
+        <router-link v-else to="/gallery" class="btn btn-primary">前往画廊</router-link>
       </div>
     </div>
 
@@ -77,10 +115,12 @@
 </template>
 
 <script setup>
-import { ref, computed, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
+import { albumsApi } from '@/api'
 import { useToast } from 'vue-toastification'
+import { celebrateMascot } from '@/composables/useMascot'
 import AppIcon from '@/components/AppIcon.vue'
 
 const router = useRouter()
@@ -94,9 +134,21 @@ const progress = ref(0)
 const completedCount = ref(0)
 const totalToUpload = ref(0)
 const lastUploadedCount = ref(0)
+const albums = ref([])
+const selectedAlbumId = ref('')
+const lastAlbumId = ref('')
+const lastAlbumName = ref('')
 const error = ref('')
 const fileInput = ref(null)
 let itemSeq = 0
+
+onMounted(async () => {
+  try {
+    albums.value = (await albumsApi.findAll()) || []
+  } catch {
+    albums.value = []
+  }
+})
 
 const MAX_SIZE = 50 * 1024 * 1024 // 50 MB
 const MAX_COUNT = 20
@@ -247,6 +299,8 @@ async function submit() {
 
   const valid = files.value.filter((f) => f.size <= MAX_SIZE)
   totalToUpload.value = valid.length
+  const targetAlbumId = selectedAlbumId.value
+  const targetAlbumName = albums.value.find((a) => a.id === targetAlbumId)?.name || ''
   let ok = 0
   let fail = 0
   let cursor = 0
@@ -258,7 +312,10 @@ async function submit() {
       const item = valid[cursor++]
       item.status = 'uploading'
       try {
-        await mediaStore.uploadMedia(item.file)
+        const uploaded = await mediaStore.uploadMedia(item.file)
+        if (targetAlbumId && uploaded?.id) {
+          await albumsApi.addMedia(targetAlbumId, uploaded.id).catch(() => {})
+        }
         item.status = 'done'
         ok++
         revokePreview(item)
@@ -281,7 +338,10 @@ async function submit() {
     window.removeEventListener('beforeunload', onBeforeUnload)
   }
 
-  if (ok) toast.success(`成功上传 ${ok} 个文件`)
+  if (ok) {
+    toast.success(targetAlbumName ? `已上传 ${ok} 个文件并加入「${targetAlbumName}」` : `成功上传 ${ok} 个文件`)
+    celebrateMascot('upload')
+  }
   if (fail) {
     toast.error(`${fail} 个文件上传失败，可保留重试`)
     files.value = failedItems
@@ -289,6 +349,8 @@ async function submit() {
   }
   clearAll()
   lastUploadedCount.value = ok
+  lastAlbumId.value = targetAlbumId
+  lastAlbumName.value = targetAlbumName
 }
 
 onBeforeUnmount(() => {
@@ -390,6 +452,59 @@ onBeforeUnmount(() => {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border-width: 0;
+}
+
+/* ===== 归属相册选择 ===== */
+.album-assign {
+  margin-top: $space-4;
+  padding: $space-4;
+  border-radius: $radius-md;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.assign-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: $text-xs;
+  color: var(--text-secondary);
+  margin-bottom: $space-3;
+}
+
+.assign-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2;
+}
+
+.assign-chip {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: $radius-full;
+  border: 1px solid var(--border);
+  background: var(--bg-warm);
+  color: var(--text-secondary);
+  font-size: $text-xs;
+  cursor: pointer;
+  transition: background-color 0.12s $ease-out, border-color 0.12s $ease-out, color 0.12s $ease-out;
+
+  &:hover:not(:disabled) {
+    border-color: var(--primary);
+    color: var(--primary-text);
+  }
+
+  &.active {
+    background: $primary-soft;
+    border-color: var(--primary);
+    color: var(--primary-text);
+    font-weight: 600;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
 }
 
 /* ===== 预览网格 ===== */
