@@ -1,18 +1,25 @@
-import { Injectable, NotFoundException, ForbiddenException, ConflictException } from '@nestjs/common'
+import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository } from 'typeorm'
 import { Album } from './entities/album.entity'
+import { AlbumMedia } from './entities/album-media.entity'
 import { Media } from '@media/entities/media.entity'
 import { CreateAlbumDto } from './dto/create-album.dto'
 import { UpdateAlbumDto } from './dto/update-album.dto'
-import { ScopeUser } from '@common/family-scope'
+import { ScopeUser, applyVisibility } from '@common/family-scope'
 
 @Injectable()
 export class AlbumsService {
   constructor(
     @InjectRepository(Album)
     private albumsRepo: Repository<Album>,
+    @InjectRepository(AlbumMedia)
+    private albumMediaRepo: Repository<AlbumMedia>,
   ) {}
+
+  private canEditAlbum(album: Album, user: ScopeUser) {
+    return user.role === 'ADMIN' || album.createdBy === user.sub
+  }
 
   async create(dto: CreateAlbumDto, user: ScopeUser) {
     const album = this.albumsRepo.create({
@@ -22,7 +29,8 @@ export class AlbumsService {
       createdBy: user.sub,
       familyId: user.familyId || undefined,
     })
-    return this.albumsRepo.save(album)
+    const saved = await this.albumsRepo.save(album)
+    return { ...saved, _count: 0 }
   }
 
   async findAll(user: ScopeUser) {
@@ -37,7 +45,48 @@ export class AlbumsService {
       }
       qb.where(`(${parts.join(' OR ')})`, params)
     }
-    return qb.getMany()
+    const albums = await qb.getMany()
+    if (!albums.length) return []
+
+    // 从 album_media 统计每个相册的可见照片数与自动封面（未手工设置 coverPath 时取最新一张缩略图）
+    const ids = albums.map((a) => a.id)
+    const countQb = this.albumMediaRepo
+      .createQueryBuilder('am')
+      .innerJoin(Media, 'm', 'm.id = am.media_id')
+      .select('am.album_id', 'albumId')
+      .addSelect('COUNT(DISTINCT am.media_id)', 'cnt')
+      .where('am.album_id IN (:...ids)', { ids })
+      .groupBy('am.album_id')
+    applyVisibility(countQb, 'm', user)
+    const countRows: Array<{ albumId: string; cnt: string | number }> = await countQb.getRawMany()
+    const countMap = new Map(countRows.map((r) => [r.albumId, Number(r.cnt) || 0]))
+
+    const needCoverIds = albums.filter((a) => !a.coverPath).map((a) => a.id)
+    const coverMap = new Map<string, string>()
+    if (needCoverIds.length) {
+      const coverQb = this.albumMediaRepo
+        .createQueryBuilder('am')
+        .innerJoin(Media, 'm', 'm.id = am.media_id')
+        .select('am.album_id', 'albumId')
+        .addSelect('m.thumbnail_path', 'thumbnailPath')
+        .where('am.album_id IN (:...needCoverIds)', { needCoverIds })
+        .andWhere('m.thumbnail_path IS NOT NULL')
+        .orderBy('am.added_at', 'DESC')
+        .addOrderBy('m.taken_at', 'DESC')
+      applyVisibility(coverQb, 'm', user)
+      const coverRows: Array<{ albumId: string; thumbnailPath: string }> = await coverQb.getRawMany()
+      for (const row of coverRows) {
+        if (!coverMap.has(row.albumId) && row.thumbnailPath) {
+          coverMap.set(row.albumId, row.thumbnailPath)
+        }
+      }
+    }
+
+    return albums.map((a) => ({
+      ...a,
+      coverPath: a.coverPath || coverMap.get(a.id) || null,
+      _count: countMap.get(a.id) || 0,
+    }))
   }
 
   async findOne(id: string, user: ScopeUser) {
@@ -54,7 +103,7 @@ export class AlbumsService {
 
   async update(id: string, dto: UpdateAlbumDto, user: ScopeUser) {
     const album = await this.findOne(id, user)
-    if (album.createdBy !== user.sub) {
+    if (!this.canEditAlbum(album, user)) {
       throw new ForbiddenException('无权编辑此相册')
     }
     Object.assign(album, dto)
@@ -63,12 +112,12 @@ export class AlbumsService {
 
   async remove(id: string, user: ScopeUser) {
     const album = await this.findOne(id, user)
-    if (album.createdBy !== user.sub) {
+    if (!this.canEditAlbum(album, user)) {
       throw new ForbiddenException('无权删除此相册')
     }
-    // 「解除媒体归属」+「删除相册」必须同一个事务：
-    // 否则第一步成功后进程崩溃/第二步失败，会留下一个空相册（数据不一致）。
+    // 同事务清理关联表、旧 album_id 字段并删除相册（绝不删除照片本身）
     await this.albumsRepo.manager.transaction(async (manager) => {
+      await manager.delete(AlbumMedia, { albumId: id })
       await manager
         .createQueryBuilder()
         .update('media')
@@ -81,45 +130,39 @@ export class AlbumsService {
 
   async addMedia(albumId: string, mediaId: string, user: ScopeUser) {
     const album = await this.findOne(albumId, user)
-    if (album.createdBy !== user.sub) {
+    if (!this.canEditAlbum(album, user)) {
       throw new ForbiddenException('无权编辑此相册')
     }
 
-    // media.album_id 是单值外键，一张照片只能属于一个相册。
-    //
-    // 注意：这里不能写成「先 findOne 校验 album_id 为空，再无条件 UPDATE」。
-    // 两条语句之间存在 await 让出的窗口，两个用户同时把同一张照片加入不同相册时，
-    // 会双双通过校验、后写者覆盖先写者，把对方相册的数据静默破坏。
-    //
-    // 正确做法：把「照片当前不属于其他相册」这个前提直接写进 UPDATE 的 WHERE 条件，
-    // 由数据库的写串行化保证原子性，再用 affected 判断是否真的更新成功。
-    const res = await this.albumsRepo.manager
-      .createQueryBuilder()
-      .update('media')
-      .set({ albumId })
-      .where('id = :mid AND (album_id IS NULL OR album_id = :aid)', { mid: mediaId, aid: albumId })
-      .execute()
+    // 校验照片存在且对当前用户可见
+    const mediaQb = this.albumsRepo.manager
+      .createQueryBuilder(Media, 'm')
+      .select(['m.id', 'm.thumbnailPath'])
+      .where('m.id = :mid', { mid: mediaId })
+    applyVisibility(mediaQb, 'm', user)
+    const media = await mediaQb.getOne()
+    if (!media) throw new NotFoundException('照片不存在')
 
-    if (!res.affected) {
-      // 没更新到：要么照片不存在，要么已属于其他相册
-      const exists = await this.albumsRepo.manager.findOne(Media, {
-        where: { id: mediaId },
-        select: { id: true },
-      })
-      if (!exists) throw new NotFoundException('照片不存在')
-      throw new ConflictException('该照片已属于其他相册，请先从原相册移除')
-    }
+    // 多对多关联：同一照片可同时归属多个相册；联合主键 + orIgnore 保证并发下完全幂等
+    await this.albumMediaRepo
+      .createQueryBuilder()
+      .insert()
+      .into(AlbumMedia)
+      .values({ albumId, mediaId })
+      .orIgnore()
+      .execute()
 
     return album
   }
 
   async removeMedia(albumId: string, mediaId: string, user: ScopeUser) {
     const album = await this.findOne(albumId, user)
-    if (album.createdBy !== user.sub) {
+    if (!this.canEditAlbum(album, user)) {
       throw new ForbiddenException('无权编辑此相册')
     }
-    // WHERE 里带上 album_id = :aid：只解绑「确实属于本相册」的照片，
-    // 避免并发下把已经移到别的相册的照片误清空（跨相册误操作）。
+
+    // 仅移除当前相册的关联行，不影响该照片在其他相册中的归属
+    await this.albumMediaRepo.delete({ albumId, mediaId })
     await this.albumsRepo.manager
       .createQueryBuilder()
       .update('media')

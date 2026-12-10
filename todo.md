@@ -2,12 +2,12 @@
 
 ## 待整改
 
-- [ ] 相册照片归属改为多对多（`album_media` 关联表）
-  - 现状：`media.album_id` 是单值外键，一张照片只能属于一个相册；添加时已加「已在其他相册」的冲突校验（409），但产品语义上多对多更合理。
+- [x] 相册照片归属改为多对多（`album_media` 关联表）
+  - 新增 `AlbumMedia` 实体与幂等迁移 `AddAlbumMediaJoinTable1797400000000`（自动回填历史 `media.album_id`）；联合主键 + `orIgnore` 保证幂等；`AlbumsService` 同步统计 `_count` 与自动封面、`MediaService.findAll({ albumId })` 改走 `album_media` 关联查询；前端相册候选列表取消 `!m.albumId` 过滤，同一照片可同时归属多个相册。
 - [x] 图片多尺寸输出
   - 上传时生成 200/400/800/1600 四档缩略图（`thumbnails` jsonb），卡片挂 `srcset`，灯箱/详情走高档；删除媒体时清理全部档位。老数据无多档，前端回退 `thumbnailPath` / `originalPath`。
-- [ ] 孤儿文件定时清扫任务
-  - 删除媒体/用户时已改为「先删库、后删文件」，文件删除失败只记 warn 日志；但仍需一个定时任务扫描 `uploads/` 与 `thumbnails/`，清理库里无记录的文件。
+- [x] 孤儿文件定时清扫任务
+  - 新增 `OrphanCleanupService`（`MaintenanceModule`），启动后延迟首次执行并每 24h 定期扫描 `uploads/` 与 `thumbnails/`，比对 `media`（含 `thumbnails` 多档）/ `users.avatarUrl` / `albums.coverPath` 引用，保留 30 分钟宽限期内的新文件，清理孤儿文件并回收空子目录；同时提供管理员手动触发接口 `POST /admin/maintenance/cleanup-orphans?dryRun=true|false`。
 - [x] 登录限流 / 密码强度 / reset token 不下发
   - 登录按账号+IP 滑动窗口限流（5 次锁定 15 分钟，429）；忘记密码响应不再下发 token；密码统一 8 位含字母数字；改密后递增 tokenVersion 使旧 token 失效。
 - [x] 上传并发限流

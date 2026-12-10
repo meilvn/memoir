@@ -16,6 +16,7 @@ describe('MediaService.findAll 相册归属校验', () => {
         qb.orderBy = vi.fn(() => qb)
         qb.andWhere = vi.fn(() => qb)
         qb.leftJoin = vi.fn(() => qb)
+        qb.innerJoin = vi.fn(() => qb)
         qb.skip = vi.fn(() => qb)
         qb.take = vi.fn(() => qb)
         qb.getManyAndCount = vi.fn().mockResolvedValue([[], 0])

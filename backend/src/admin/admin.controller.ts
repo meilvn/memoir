@@ -1,5 +1,6 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param } from '@nestjs/common'
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query } from '@nestjs/common'
 import { UsersService } from '@users/users.service'
+import { OrphanCleanupService } from '@common/maintenance/orphan-cleanup.service'
 import { Roles } from '@common/decorators/roles.decorator'
 import { AuditLog } from '@common/decorators/audit-log.decorator'
 import { CreateUserDto, UpdateUserRoleDto } from '@users/dto/users.dto'
@@ -7,7 +8,10 @@ import { CreateUserDto, UpdateUserRoleDto } from '@users/dto/users.dto'
 @Controller('admin')
 @Roles('ADMIN')
 export class AdminController {
-  constructor(private usersService: UsersService) {}
+  constructor(
+    private usersService: UsersService,
+    private orphanCleanupService: OrphanCleanupService,
+  ) {}
 
   @Get('users')
   getUsers() {
@@ -30,5 +34,14 @@ export class AdminController {
   @AuditLog('admin', 'delete_user')
   deleteUser(@Param('id') id: string) {
     return this.usersService.remove(id)
+  }
+
+  /** 手动触发孤儿文件清扫（支持 ?dryRun=true 预检） */
+  @Post('maintenance/cleanup-orphans')
+  @AuditLog('admin', 'cleanup_orphans')
+  cleanupOrphans(@Query('dryRun') dryRun?: string) {
+    return this.orphanCleanupService.sweep({
+      dryRun: dryRun === 'true' || dryRun === '1',
+    })
   }
 }

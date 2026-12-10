@@ -297,11 +297,10 @@ async function openAdd() {
   adding.value = true
   selected.value = new Set()
   try {
-    // 取出全部媒体，再排除已在本相册中的、以及已归属其他相册的
-    // （media.album_id 为单值外键，一张照片只能属于一个相册）
+    // 多对多归属：只需排除已在本相册中的照片，同一张照片可同时加入多个相册
     const data = await mediaApi.findAll({ page: 1, limit: 500 })
     const taken = new Set(albumMedia.value.map((m) => m.id))
-    candidates.value = (data.items || []).filter((m) => !taken.has(m.id) && !m.albumId)
+    candidates.value = (data.items || []).filter((m) => !taken.has(m.id))
   } catch {
     toast.error('加载候选照片失败')
   } finally {

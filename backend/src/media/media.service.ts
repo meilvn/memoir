@@ -16,6 +16,7 @@ import exifr from 'exifr'
 import ffmpeg, { ffprobe } from 'fluent-ffmpeg'
 import { Media } from '@media/entities/media.entity'
 import { Album } from '@albums/entities/album.entity'
+import { AlbumMedia } from '@albums/entities/album-media.entity'
 import { Note } from '@notes/entities/note.entity'
 import { QueryMediaDto } from '@media/dto/query-media.dto'
 import { TaggingService } from '@media/tagging/tagging.service'
@@ -216,14 +217,19 @@ export class MediaService {
     return saved
   }
 
-  /** 相册归属校验：私有相册仅 createdBy 本人可读。直接查表以避免与 AlbumsModule 循环依赖。 */
-  private async assertAlbumAccess(albumId: string, userId?: string) {
+  /** 相册归属校验：管理员、公开相册、创建者本人及同家庭组成员可读。直接查表以避免与 AlbumsModule 循环依赖。 */
+  private async assertAlbumAccess(albumId: string, user?: ScopeUser) {
     const album = await this.mediaRepository.manager.findOne(Album, {
       where: { id: albumId },
-      select: { id: true, createdBy: true, isPublic: true },
+      select: { id: true, createdBy: true, isPublic: true, familyId: true },
     })
     if (!album) throw new NotFoundException('相册不存在')
-    if (!album.isPublic && album.createdBy !== userId) {
+    if (user?.role === 'ADMIN') return album
+    const accessible =
+      album.isPublic ||
+      album.createdBy === user?.sub ||
+      (!!user?.familyId && album.familyId === user.familyId)
+    if (!accessible) {
       throw new ForbiddenException('无权访问此相册')
     }
     return album
@@ -231,7 +237,7 @@ export class MediaService {
 
   async findAll(dto: QueryMediaDto, user?: ScopeUser) {
     // 拼 SQL 前先做归属校验
-    if (dto.albumId) await this.assertAlbumAccess(dto.albumId, user?.sub)
+    if (dto.albumId) await this.assertAlbumAccess(dto.albumId, user)
 
     const qb = this.mediaRepository.createQueryBuilder('m')
     switch (dto.sortBy) {
@@ -251,7 +257,11 @@ export class MediaService {
     if (dto.year) qb.andWhere('m.year = :year', { year: dto.year })
     if (dto.month) qb.andWhere('m.month = :month', { month: dto.month })
     if (dto.day) qb.andWhere('m.day = :day', { day: dto.day })
-    if (dto.albumId) qb.andWhere('m.album_id = :albumId', { albumId: dto.albumId })
+    if (dto.albumId) {
+      qb.innerJoin(AlbumMedia, 'am', 'am.media_id = m.id AND am.album_id = :albumId', {
+        albumId: dto.albumId,
+      })
+    }
     if (dto.mediaType) qb.andWhere('m.media_type = :mediaType', { mediaType: dto.mediaType })
     if (dto.favorite) qb.andWhere('m.is_favorite = 1')
     if (dto.startDate) qb.andWhere('m.taken_at >= :start', { start: dto.startDate })
