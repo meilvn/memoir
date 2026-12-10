@@ -46,6 +46,17 @@
     </button>
 
     <div class="nav-actions">
+      <!-- 全局快捷搜索（Ctrl+K / Cmd+K） -->
+      <button
+        type="button"
+        class="icon-action search-trigger"
+        title="快速搜索回忆 (Ctrl+K)"
+        aria-label="快速搜索回忆"
+        @click="openQuickSearch"
+      >
+        <AppIcon name="search" :size="15" />
+      </button>
+
       <!-- 独立主操作：上传回忆（与浏览标签视觉分层） -->
       <router-link to="/upload" class="nav-upload-cta" title="上传回忆">
         <AppIcon name="plus" :size="15" />
@@ -103,6 +114,10 @@
               <router-link to="/year-review" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
                 <AppIcon name="sparkle" :size="15" />
                 <span>年度回忆报告</span>
+              </router-link>
+              <router-link to="/places" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
+                <AppIcon name="pin" :size="15" />
+                <span>家庭足迹</span>
               </router-link>
               <router-link to="/trash" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
                 <AppIcon name="trash" :size="15" />
@@ -271,6 +286,10 @@ const isDark = computed(() => {
 
 function toggleTheme() {
   settingsStore.setTheme(isDark.value ? 'light' : 'dark')
+}
+
+function openQuickSearch() {
+  window.dispatchEvent(new CustomEvent('memoir:open-search'))
 }
 
 function onKeydown(e) {

@@ -8,6 +8,10 @@
           <p class="page-sub">用数字回望这些年的点点滴滴</p>
         </div>
         <div class="head-actions">
+          <router-link to="/places" class="btn btn-secondary review-cta">
+            <AppIcon name="pin" :size="15" />
+            <span>家庭足迹</span>
+          </router-link>
           <router-link to="/year-review" class="btn btn-primary review-cta">
             <AppIcon name="sparkle" :size="15" />
             <span>年度回忆报告</span>

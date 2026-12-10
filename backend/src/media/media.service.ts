@@ -978,4 +978,237 @@ export class MediaService {
       highlights,
     }
   }
+
+  /** 全局快速检索（Cmd+K / Ctrl+K）：跨照片、相册、故事、地点聚合前 5 条 */
+  async quickSearch(rawQuery: string, user?: ScopeUser) {
+    const q = String(rawQuery || '').trim()
+    if (!q) {
+      return { query: '', media: [], albums: [], stories: [], places: [] }
+    }
+    const lower = q.toLowerCase()
+
+    // 1. 可见的未删除媒体（family 规模下一次性扫描过滤，避免 SQLite JSONB LIKE 不可靠）
+    const mediaQb = this.mediaRepository
+      .createQueryBuilder('m')
+      .select([
+        'm.id',
+        'm.filename',
+        'm.thumbnailPath',
+        'm.thumbnails',
+        'm.mediaType',
+        'm.takenAt',
+        'm.sceneSummary',
+        'm.aiTags',
+        'm.location',
+      ])
+      .where('m.deleted_at IS NULL')
+      .orderBy('m.taken_at', 'DESC')
+    if (user) applyVisibility(mediaQb, 'm', user)
+    const allMedia = await mediaQb.getMany()
+
+    const matchedMedia: Array<Record<string, any>> = []
+    const placeCounts = new Map<string, { city: string; country: string; label: string; count: number }>()
+
+    for (const m of allMedia) {
+      const loc = m.location || {}
+      const city = String(loc.city || '').trim()
+      const country = String(loc.country || '').trim()
+      const placeLabel = city || country
+
+      if (placeLabel && (city.toLowerCase().includes(lower) || country.toLowerCase().includes(lower))) {
+        const key = `${country}|${city}`.toLowerCase()
+        const existing = placeCounts.get(key)
+        if (existing) {
+          existing.count += 1
+        } else {
+          placeCounts.set(key, { city, country, label: placeLabel, count: 1 })
+        }
+      }
+
+      if (matchedMedia.length < 5) {
+        const hay = [
+          m.filename,
+          m.sceneSummary || '',
+          ...(m.aiTags || []),
+          city,
+          country,
+        ]
+          .join(' ')
+          .toLowerCase()
+        if (hay.includes(lower)) {
+          matchedMedia.push({
+            id: m.id,
+            filename: m.filename,
+            thumbnailPath: m.thumbnailPath,
+            thumbnails: m.thumbnails,
+            mediaType: m.mediaType,
+            takenAt: m.takenAt,
+            sceneSummary: m.sceneSummary,
+          })
+        }
+      }
+    }
+
+    // 2. 相册检索
+    const albumQb = this.mediaRepository.manager
+      .createQueryBuilder(Album, 'a')
+      .orderBy('a.updated_at', 'DESC')
+    if (user && user.role !== 'ADMIN') {
+      albumQb.where(
+        new Brackets((w) => {
+          w.where('a.is_public = 1').orWhere('a.created_by = :uid', { uid: user.sub })
+          if (user.familyId) {
+            w.orWhere('a.family_id = :fid', { fid: user.familyId })
+          }
+        }),
+      )
+    }
+    const allAlbums = await albumQb.getMany()
+    const matchedAlbums = allAlbums
+      .filter(
+        (a) =>
+          (a.name || '').toLowerCase().includes(lower) ||
+          (a.description || '').toLowerCase().includes(lower),
+      )
+      .slice(0, 5)
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        description: a.description,
+      }))
+
+    // 3. 故事/备注检索（仅限可见且未删除的媒体）
+    const visibleIds = new Set(allMedia.map((m) => m.id))
+    const mediaLookup = new Map(allMedia.map((m) => [m.id, m]))
+    let matchedStories: Array<Record<string, any>> = []
+    if (visibleIds.size > 0) {
+      const notes = await this.mediaRepository.manager.find(Note, {
+        order: { createdAt: 'DESC' },
+      })
+      matchedStories = notes
+        .filter((n) => {
+          if (!visibleIds.has(n.mediaId)) return false
+          const hay = [n.content || '', ...(n.tags || []), n.mood || ''].join(' ').toLowerCase()
+          return hay.includes(lower)
+        })
+        .slice(0, 5)
+        .map((n) => {
+          const m = mediaLookup.get(n.mediaId)
+          return {
+            id: n.id,
+            mediaId: n.mediaId,
+            content: n.content,
+            mood: n.mood,
+            tags: n.tags || [],
+            takenAt: m?.takenAt || n.createdAt,
+            thumbnailPath: m?.thumbnails?.s400 || m?.thumbnailPath || '',
+          }
+        })
+    }
+
+    const places = [...placeCounts.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5)
+
+    return {
+      query: q,
+      media: matchedMedia,
+      albums: matchedAlbums,
+      stories: matchedStories,
+      places,
+    }
+  }
+
+  /** 家庭足迹聚合：按城市/国家统计带地点信息的回忆，附坐标与封面 */
+  async getPlaces(user?: ScopeUser) {
+    const qb = this.mediaRepository
+      .createQueryBuilder('m')
+      .select([
+        'm.id',
+        'm.thumbnailPath',
+        'm.thumbnails',
+        'm.takenAt',
+        'm.location',
+        'm.isFavorite',
+      ])
+      .where('m.deleted_at IS NULL')
+      .andWhere('m.location IS NOT NULL')
+      .orderBy('m.taken_at', 'DESC')
+    if (user) applyVisibility(qb, 'm', user)
+
+    const rows = await qb.getMany()
+    const bucket = new Map<
+      string,
+      {
+        key: string
+        city: string
+        country: string
+        label: string
+        count: number
+        lat: number | null
+        lon: number | null
+        coverMediaId: string
+        coverPath: string
+        latestAt: Date
+        earliestAt: Date
+      }
+    >()
+
+    let totalTaggedMedia = 0
+    for (const m of rows) {
+      const loc = m.location || {}
+      const city = String(loc.city || '').trim()
+      const country = String(loc.country || '').trim()
+      if (!city && !country) continue
+
+      totalTaggedMedia += 1
+      const key = `${country}|${city}`.toLowerCase()
+      const label = city || country
+      const lat = typeof loc.lat === 'number' && Number.isFinite(loc.lat) ? loc.lat : null
+      const lon = typeof loc.lon === 'number' && Number.isFinite(loc.lon) ? loc.lon : null
+      const cover = m.thumbnails?.s400 || m.thumbnailPath || ''
+      const taken = m.takenAt ? new Date(m.takenAt) : new Date()
+
+      const existing = bucket.get(key)
+      if (!existing) {
+        bucket.set(key, {
+          key,
+          city,
+          country,
+          label,
+          count: 1,
+          lat,
+          lon,
+          coverMediaId: m.id,
+          coverPath: cover,
+          latestAt: taken,
+          earliestAt: taken,
+        })
+      } else {
+        existing.count += 1
+        if (existing.lat === null && lat !== null) existing.lat = lat
+        if (existing.lon === null && lon !== null) existing.lon = lon
+        if (taken.getTime() > existing.latestAt.getTime()) {
+          existing.latestAt = taken
+          if (cover) {
+            existing.coverPath = cover
+            existing.coverMediaId = m.id
+          }
+        }
+        if (taken.getTime() < existing.earliestAt.getTime()) {
+          existing.earliestAt = taken
+        }
+      }
+    }
+
+    const places = [...bucket.values()].sort(
+      (a, b) => b.count - a.count || b.latestAt.getTime() - a.latestAt.getTime(),
+    )
+
+    return {
+      totalLocations: places.length,
+      totalTaggedMedia,
+      places,
+    }
+  }
 }

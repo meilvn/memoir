@@ -71,10 +71,16 @@
       <button class="result-clear" @click="activeTag = ''">清除</button>
     </div>
 
-    <!-- 月份筛选提示 -->
-    <div v-else-if="filterMonth && !loading" class="result-bar">
-      <strong>{{ filterMonth }} 月</strong> 的回忆
-      <button class="result-clear" @click="clearMonth">清除</button>
+    <!-- 地点筛选提示 -->
+    <div v-else-if="filterPlace && !loading" class="result-bar">
+      地点「<strong>{{ filterPlace }}</strong>」下的回忆（共 {{ total }} 条）
+      <button class="result-clear" @click="clearPlace">清除</button>
+    </div>
+
+    <!-- 年月筛选提示 -->
+    <div v-else-if="(filterYear || filterMonth) && !loading" class="result-bar">
+      <strong>{{ [filterYear ? `${filterYear} 年` : '', filterMonth ? `${filterMonth} 月` : ''].filter(Boolean).join(' ') }}</strong> 的回忆
+      <button class="result-clear" @click="clearYearMonth">清除</button>
     </div>
 
     <!-- 搜索结果提示条 -->
@@ -226,7 +232,9 @@ const filterType = ref('')
 const filterFav = ref(false)
 const keyword = ref('')
 const activeTag = ref('')
+const filterYear = ref('')
 const filterMonth = ref('')
+const filterPlace = ref('')
 const aiTag = ref('')
 const sceneCategory = ref('')
 const emotionalTone = ref('')
@@ -273,7 +281,9 @@ const hasActiveFilters = computed(() => {
     || filterType.value
     || filterFav.value
     || activeTag.value
+    || filterYear.value
     || filterMonth.value
+    || filterPlace.value
     || dateRange.value.start
     || dateRange.value.end
     || aiFilterActive.value
@@ -357,7 +367,9 @@ async function applyRouteQuery(q = {}) {
     const qTag = readQueryStr(q.tag)
     const qStart = readQueryStr(q.startDate)
     const qEnd = readQueryStr(q.endDate)
+    const qYear = Number(q.year)
     const qMonth = Number(q.month)
+    const qPlace = readQueryStr(q.place)
     const qAiTag = readQueryStr(q.aiTag)
     const qScene = readQueryStr(q.sceneCategory)
     const qTone = readQueryStr(q.emotionalTone)
@@ -368,7 +380,9 @@ async function applyRouteQuery(q = {}) {
     activeTag.value = qTag
     dateRange.value = { start: qStart, end: qEnd }
     if (qStart || qEnd) showDateFilter.value = true
+    filterYear.value = qYear > 1900 && qYear < 3000 ? qYear : ''
     filterMonth.value = qMonth >= 1 && qMonth <= 12 ? qMonth : ''
+    filterPlace.value = qPlace
     aiTag.value = qAiTag
     sceneCategory.value = qScene
     emotionalTone.value = qTone
@@ -491,8 +505,14 @@ function clearDateFilter() {
   loadMedia()
 }
 
-function clearMonth() {
+function clearYearMonth() {
+  filterYear.value = ''
   filterMonth.value = ''
+  loadMedia()
+}
+
+function clearPlace() {
+  filterPlace.value = ''
   loadMedia()
 }
 
@@ -514,7 +534,9 @@ async function resetFilters() {
   filterType.value = ''
   filterFav.value = false
   activeTag.value = ''
+  filterYear.value = ''
   filterMonth.value = ''
+  filterPlace.value = ''
   aiTag.value = ''
   sceneCategory.value = ''
   emotionalTone.value = ''
@@ -538,7 +560,9 @@ async function loadMedia(reset = true) {
       favorite: filterFav.value || undefined,
       keyword: keyword.value.trim() || undefined,
       tag: activeTag.value || undefined,
+      year: filterYear.value || undefined,
       month: filterMonth.value || undefined,
+      place: filterPlace.value || undefined,
       aiTag: aiTag.value || undefined,
       sceneCategory: sceneCategory.value || undefined,
       emotionalTone: emotionalTone.value || undefined,

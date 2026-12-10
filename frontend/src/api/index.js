@@ -145,6 +145,8 @@ export const mediaApi = {
   getTimeline: () => api.get('/media/timeline'),
   getStats: () => api.get('/media/stats'),
   getYearReview: (year) => api.get('/media/year-review', { params: year ? { year } : undefined }),
+  quickSearch: (q) => api.get('/media/quick-search', { params: { q } }),
+  getPlaces: () => api.get('/media/places'),
   getMonths: (year) => api.get(`/media/months?year=${year}`),
   getDays: (year, month) => api.get(`/media/days?year=${year}&month=${month}`),
   remove: (id) => api.delete(`/media/${id}`),

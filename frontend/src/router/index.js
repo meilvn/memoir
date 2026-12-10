@@ -147,6 +147,19 @@ const routes = [
     },
   },
   {
+    path: '/places',
+    name: 'Places',
+    component: () => import('@/views/PlacesView.vue'),
+    meta: {
+      title: '家庭足迹',
+      requiresAuth: true,
+      breadcrumb: [
+        { label: '首页', to: '/' },
+        { label: '回忆洞察', to: '/stats' },
+      ],
+    },
+  },
+  {
     path: '/admin/users',
     name: 'AdminUsers',
     component: () => import('@/views/admin/AdminUsersView.vue'),

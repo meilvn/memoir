@@ -31,6 +31,7 @@
       @close="chatOpen = false"
       @state="petState = $event"
     />
+    <CommandPalette v-if="showNavbar" />
     <button class="scroll-top" :class="{ visible: showScrollTop }" title="回到顶部" @click="scrollToTop">
       <AppIcon name="chevronUp" :size="20" />
     </button>
@@ -48,6 +49,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import FamilyStatusBar from '@/components/FamilyStatusBar.vue'
 import PetMascot from '@/components/PetMascot.vue'
 import XiaoTaoChat from '@/components/XiaoTaoChat.vue'
+import CommandPalette from '@/components/CommandPalette.vue'
 
 const authStore = useAuthStore()
 const route = useRoute()

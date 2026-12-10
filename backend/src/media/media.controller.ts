@@ -83,6 +83,18 @@ export class MediaController {
     return this.mediaService.getYearReview(parsed, user)
   }
 
+  // 全局快速检索（Cmd+K）：必须定义在 @Get(':id') 之前
+  @Get('quick-search')
+  quickSearch(@Query('q') q: string, @CurrentUser() user: any) {
+    return this.mediaService.quickSearch(q || '', user)
+  }
+
+  // 家庭足迹聚合：必须定义在 @Get(':id') 之前
+  @Get('places')
+  getPlaces(@CurrentUser() user: any) {
+    return this.mediaService.getPlaces(user)
+  }
+
   // 随机照片（首页轮播池）。必须定义在 @Get(':id') 之前，
   // 否则 "random" 会被当成 id 命中通配路由。
   @Get('random')
