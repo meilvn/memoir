@@ -115,6 +115,10 @@
                 <AppIcon name="sparkle" :size="15" />
                 <span>年度回忆报告</span>
               </router-link>
+              <router-link to="/travel-map" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
+                <AppIcon name="map" :size="15" />
+                <span>3D 旅行地图</span>
+              </router-link>
               <router-link to="/places" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
                 <AppIcon name="pin" :size="15" />
                 <span>家庭足迹</span>
@@ -359,6 +363,7 @@ const primaryLinks = [
 const secondaryLinks = [
   { to: '/stories', icon: 'book', label: '故事' },
   { to: '/timeline', icon: 'clock', label: '时间线' },
+  { to: '/travel-map', icon: 'map', label: '旅行地图' },
   { to: '/stats', icon: 'chart', label: '洞察' },
 ]
 

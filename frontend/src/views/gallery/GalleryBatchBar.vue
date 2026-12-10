@@ -12,6 +12,9 @@
       <button class="batch-btn" @click="emit('add-to-album')">
         <AppIcon name="folder" :size="14" />加入相册
       </button>
+      <button class="batch-btn" @click="emit('edit-metadata')">
+        <AppIcon name="pin" :size="14" />补录时间/地点
+      </button>
       <button class="batch-btn" @click="emit('download')">
         <AppIcon name="download" :size="14" />批量下载
       </button>
@@ -33,7 +36,7 @@ defineProps({
 })
 
 const emit = defineEmits([
-  'toggle-select-all', 'favorite', 'add-to-album', 'download', 'delete', 'cancel',
+  'toggle-select-all', 'favorite', 'add-to-album', 'edit-metadata', 'download', 'delete', 'cancel',
 ])
 </script>
 

@@ -70,6 +70,25 @@
               </span>
               <span class="media-date">{{ media.filename }}</span>
             </div>
+            <div class="meta-bar">
+              <router-link
+                v-if="media.location?.city"
+                :to="{ name: 'TravelCity', params: { city: media.location.city } }"
+                class="location-pill"
+              >
+                <AppIcon name="pin" :size="12" />
+                <span>{{ media.location.city }}</span>
+              </router-link>
+              <button
+                v-if="canEditMetadata"
+                type="button"
+                class="meta-edit-link"
+                @click="editMetaOpen = true"
+              >
+                <AppIcon name="calendar" :size="12" />
+                <span>{{ media.location?.city ? '修正时间/地点' : '补录时间/地点' }}</span>
+              </button>
+            </div>
           </div>
           <div class="info-side">
             <button class="btn btn-ghost download-btn" title="下载原图" @click="downloadMedia">
@@ -255,6 +274,16 @@
       confirm-text="移入回收站"
       @confirm="executeDelete"
     />
+
+    <MediaMetadataModal
+      v-model="editMetaOpen"
+      :count="1"
+      :initial-date="media?.takenAt"
+      :initial-city="media?.location?.city || ''"
+      :initial-country="media?.location?.country || ''"
+      :saving="savingMeta"
+      @save="handleSaveMetadata"
+    />
   </div>
 </template>
 
@@ -272,6 +301,7 @@ import { useFamilyMembers } from '@/composables/useFamilyMembers'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import Lightbox from '@/components/Lightbox.vue'
+import MediaMetadataModal from '@/components/MediaMetadataModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -297,8 +327,32 @@ const comments = ref([])
 const commentDraft = ref('')
 const commentSubmitting = ref(false)
 const deleteOpen = ref(false)
+const editMetaOpen = ref(false)
+const savingMeta = ref(false)
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
+
+const canEditMetadata = computed(() => {
+  if (!media.value || !authStore.user) return false
+  return authStore.isAdmin || media.value.uploadedBy === authStore.user.id
+})
+
+async function handleSaveMetadata(payload) {
+  if (!media.value || savingMeta.value) return
+  savingMeta.value = true
+  try {
+    const updated = await mediaApi.updateMetadata(media.value.id, payload)
+    if (updated) {
+      media.value = { ...media.value, ...updated }
+    }
+    editMetaOpen.value = false
+    toast.success('已更新拍摄时间与地点')
+  } catch (err) {
+    toast.error(err?.message || '更新失败')
+  } finally {
+    savingMeta.value = false
+  }
+}
 
 const moods = ['😊', '😂', '❤️', '🤔', '😮', '🎉']
 
@@ -1295,6 +1349,49 @@ async function executeDelete() {
   .note-meta .btn {
     width: 100%;
     justify-content: center;
+  }
+}
+
+.meta-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.location-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: $radius-full;
+  background: $primary-soft;
+  color: var(--primary-text);
+  font-size: $text-xs;
+  font-weight: 500;
+  border: 1px solid rgba(var(--primary-rgb), 0.2);
+
+  &:hover {
+    background: var(--primary);
+    color: #fff;
+  }
+}
+
+.meta-edit-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: $radius-full;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: $text-xs;
+
+  &:hover {
+    border-color: var(--primary);
+    color: var(--primary-text);
   }
 }
 </style>

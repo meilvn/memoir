@@ -130,6 +130,7 @@ const isDark = computed(() => {
 const quickActions = computed(() => [
   { id: 'act-upload', icon: 'upload', title: '上传回忆', desc: '拖拽或选择照片与视频', action: () => router.push('/upload') },
   { id: 'act-review', icon: 'sparkle', title: '年度回忆报告', desc: '按年份浏览精选画报与九宫格', action: () => router.push('/year-review') },
+  { id: 'act-travel-map', icon: 'map', title: '3D 中国旅行地图', desc: '在 3D 中国地图上点击城市查看旅行照片与视频', action: () => router.push('/travel-map') },
   { id: 'act-places', icon: 'pin', title: '家庭足迹', desc: '按去过的城市与地点重温旅行', action: () => router.push('/places') },
   { id: 'act-slideshow', icon: 'tv', title: '客厅电视放映室', desc: '全屏沉浸轮播家庭照片，支持遥控器与投屏', action: () => router.push('/slideshow') },
   { id: 'act-timeline', icon: 'clock', title: '时光时间线', desc: '按年月回溯家庭生活轨迹', action: () => router.push('/timeline') },
@@ -173,7 +174,7 @@ const resultGroups = computed(() => {
       icon: 'pin',
       title: p.label,
       desc: [p.country && p.country !== p.label ? p.country : '', `${p.count} 条回忆`].filter(Boolean).join(' · '),
-      action: () => router.push({ path: '/gallery', query: { place: p.label } }),
+      action: () => router.push({ name: 'TravelCity', params: { city: p.label } }),
     })),
   )
 

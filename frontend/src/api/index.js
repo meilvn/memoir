@@ -128,6 +128,9 @@ export const mediaApi = {
   upload: (file, options = {}) => {
     const form = new FormData()
     form.append('file', file)
+    if (file?.lastModified) {
+      form.append('lastModified', String(file.lastModified))
+    }
     return api.post('/media/upload', form, {
       params: options.force ? { force: 'true' } : undefined,
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -137,6 +140,8 @@ export const mediaApi = {
   // 随机照片（首页轮播池）：返回数组，非分页结构
   getRandom: (limit = 20) => api.get('/media/random', { params: { limit } }),
   getOne: (id) => api.get(`/media/${id}`),
+  updateMetadata: (id, data) => api.patch(`/media/${id}/metadata`, data),
+  batchUpdateMetadata: (data) => api.patch('/media/batch-metadata', data),
   toggleFavorite: (id) => api.patch(`/media/${id}/favorite`),
   setFavorite: (id, isFavorite) => api.patch(`/media/${id}/favorite/state`, { isFavorite }),
   retag: (id) => api.post(`/media/${id}/retag`),

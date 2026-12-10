@@ -13,10 +13,16 @@
           </template>
         </p>
       </div>
-      <router-link to="/year-review" class="btn btn-secondary">
-        <AppIcon name="sparkle" :size="15" />
-        <span>年度回忆报告</span>
-      </router-link>
+      <div class="head-links">
+        <router-link to="/travel-map" class="btn btn-primary">
+          <AppIcon name="map" :size="15" />
+          <span>3D 中国旅行地图</span>
+        </router-link>
+        <router-link to="/year-review" class="btn btn-secondary">
+          <AppIcon name="sparkle" :size="15" />
+          <span>年度回忆报告</span>
+        </router-link>
+      </div>
     </header>
 
     <div v-if="loading" class="places-loading">
@@ -220,6 +226,13 @@ onMounted(async () => {
   margin-bottom: $space-6;
   padding-bottom: $space-4;
   border-bottom: 1px solid var(--border);
+}
+
+.head-links {
+  display: flex;
+  align-items: center;
+  gap: $space-2;
+  flex-wrap: wrap;
 }
 
 .eyebrow {

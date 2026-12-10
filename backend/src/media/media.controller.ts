@@ -19,6 +19,10 @@ import { AuditLog } from '@common/decorators/audit-log.decorator'
 import { QueryMediaDto } from '@media/dto/query-media.dto'
 import { SetFavoriteDto } from '@media/dto/set-favorite.dto'
 import { ExportMediaDto } from '@media/dto/export-media.dto'
+import {
+  UpdateMediaMetadataDto,
+  BatchUpdateMediaMetadataDto,
+} from '@media/dto/update-media-metadata.dto'
 
 @Controller('media')
 export class MediaController {
@@ -30,9 +34,13 @@ export class MediaController {
   upload(
     @UploadedFile() file: Express.Multer.File,
     @Query('force') force: string,
+    @Body('lastModified') lastModified: string,
     @CurrentUser() user: any,
   ) {
-    return this.mediaService.upload(file, user, { force: force === 'true' || force === '1' })
+    return this.mediaService.upload(file, user, {
+      force: force === 'true' || force === '1',
+      lastModified,
+    })
   }
 
   // 打包导出 ZIP（原图 + stories.md + metadata.json）
@@ -118,9 +126,27 @@ export class MediaController {
     return this.mediaService.emptyTrash(user)
   }
 
+  // 批量补录拍摄日期与城市（必须定义在 :id 动态路由之前）
+  @Patch('batch-metadata')
+  @AuditLog('media', 'batch_update_metadata')
+  batchUpdateMetadata(@Body() dto: BatchUpdateMediaMetadataDto, @CurrentUser() user: any) {
+    return this.mediaService.batchUpdateMetadata(dto, user)
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string, @CurrentUser() user: any) {
     return this.mediaService.findOne(id, user)
+  }
+
+  // 单张补录拍摄日期与地点
+  @Patch(':id/metadata')
+  @AuditLog('media', 'update_metadata')
+  updateMetadata(
+    @Param('id') id: string,
+    @Body() dto: UpdateMediaMetadataDto,
+    @CurrentUser() user: any,
+  ) {
+    return this.mediaService.updateMetadata(id, dto, user)
   }
 
   // 收藏/取消收藏（切换）

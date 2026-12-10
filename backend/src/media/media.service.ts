@@ -21,9 +21,15 @@ import { AlbumMedia } from '@albums/entities/album-media.entity'
 import { Note } from '@notes/entities/note.entity'
 import { QueryMediaDto } from '@media/dto/query-media.dto'
 import { ExportMediaDto } from '@media/dto/export-media.dto'
+import {
+  UpdateMediaMetadataDto,
+  BatchUpdateMediaMetadataDto,
+} from '@media/dto/update-media-metadata.dto'
 import { TaggingService } from '@media/tagging/tagging.service'
 import { ConcurrencyLimit } from '@common/security/concurrency-limit'
 import { buildZipBuffer, ZipEntryInput } from '@common/utils/zip-builder'
+import { lookupChinaCity, normalizeCityKey, isChinaLocation } from '@common/utils/china-cities'
+import { inferTakenAtFromFilename, parseLastModified } from '@common/utils/media-date'
 import {
   ScopeUser,
   applyVisibility,
@@ -75,13 +81,24 @@ export class MediaService {
     ensureDir(THUMB_DIR)
   }
 
-  async upload(file: Express.Multer.File, user: ScopeUser, options?: { force?: boolean }) {
+  async upload(
+    file: Express.Multer.File,
+    user: ScopeUser,
+    options?: { force?: boolean; lastModified?: string | number },
+  ) {
     // sharp/ffmpeg 是 CPU 密集操作，并发过高会阻塞事件循环。
     // 限制同时处理的数量，超出的排队，队列满则返回 429。
-    return this.uploadLimit.run(() => this.doUpload(file, user, Boolean(options?.force)))
+    return this.uploadLimit.run(() =>
+      this.doUpload(file, user, Boolean(options?.force), options?.lastModified),
+    )
   }
 
-  private async doUpload(file: Express.Multer.File, user: ScopeUser, force = false) {
+  private async doUpload(
+    file: Express.Multer.File,
+    user: ScopeUser,
+    force = false,
+    lastModified?: string | number,
+  ) {
     const uploadedBy = user.sub
     const video = isVideo(file.mimetype)
 
@@ -118,8 +135,9 @@ export class MediaService {
     let width = 0
     let height = 0
     let duration: number | null = null
+    let videoCreationTime: Date | null = null
     let exifData: Record<string, any> = {}
-    let takenAt = new Date()
+    let takenAt: Date | null = null
 
     // Get dimensions
     try {
@@ -130,25 +148,49 @@ export class MediaService {
       // video or unsupported
     }
 
-    // Video: get duration via ffprobe
+    // Video: get duration & creation_time via ffprobe
     if (video) {
-      duration = await new Promise<number>((resolve) => {
+      const probe = await new Promise<{ duration: number; creationTime: Date | null }>((resolve) => {
         ffprobe(tmpPath, (err, info) => {
-          resolve(err ? 0 : Math.round((info as any)?.format?.duration || 0))
+          if (err) return resolve({ duration: 0, creationTime: null })
+          const fmt: any = (info as any)?.format || {}
+          const rawTag =
+            fmt?.tags?.creation_time ||
+            ((info as any)?.streams || []).find((s: any) => s?.tags?.creation_time)?.tags
+              ?.creation_time
+          const parsedTag = rawTag ? new Date(rawTag) : null
+          const validTag =
+            parsedTag && !Number.isNaN(parsedTag.getTime()) && parsedTag.getFullYear() >= 1970
+              ? parsedTag
+              : null
+          resolve({
+            duration: Math.round(fmt?.duration || 0),
+            creationTime: validTag,
+          })
         })
       })
+      duration = probe.duration
+      videoCreationTime = probe.creationTime
     }
 
-    // EXIF - extract takenAt if available
+    // 4 级拍摄日期兜底：EXIF -> 视频 creation_time -> 文件名/微信时间戳 -> 文件 lastModified -> 当前时间
     try {
-      const parsed = await exifr.parse(tmpPath, { pick: ['dateTimeOriginal', 'createDate', 'modifyDate'] }) || {}
+      const parsed =
+        (await exifr.parse(tmpPath, { pick: ['dateTimeOriginal', 'createDate', 'modifyDate'] })) ||
+        {}
       exifData = parsed
-      if (parsed.dateTimeOriginal) takenAt = new Date(parsed.dateTimeOriginal)
-      else if (parsed.createDate) takenAt = new Date(parsed.createDate)
-      else if (parsed.modifyDate) takenAt = new Date(parsed.modifyDate)
+      const rawExif = parsed.dateTimeOriginal || parsed.createDate || parsed.modifyDate
+      if (rawExif) {
+        const d = new Date(rawExif)
+        if (!Number.isNaN(d.getTime()) && d.getFullYear() >= 1900) takenAt = d
+      }
     } catch {
       // no exif
     }
+    if (!takenAt && videoCreationTime) takenAt = videoCreationTime
+    if (!takenAt) takenAt = inferTakenAtFromFilename(file.originalname)
+    if (!takenAt) takenAt = parseLastModified(lastModified)
+    if (!takenAt) takenAt = new Date()
 
     const year = takenAt.getFullYear()
     const month = String(takenAt.getMonth() + 1).padStart(2, '0')
@@ -348,15 +390,18 @@ export class MediaService {
 
       if (dto.place?.trim()) {
         const kw = dto.place.trim().toLowerCase()
+        const normKw = normalizeCityKey(dto.place)
         const current = new Set(ids)
         ids = aiRows
           .filter((m) => {
             const loc = m.location || {}
-            return (
-              current.has(m.id) &&
-              (String(loc.city || '').toLowerCase().includes(kw) ||
-                String(loc.country || '').toLowerCase().includes(kw))
-            )
+            const cityStr = String(loc.city || '')
+            const countryStr = String(loc.country || '')
+            const matchedCity =
+              cityStr.toLowerCase().includes(kw) ||
+              (normKw && normalizeCityKey(cityStr) === normKw)
+            const matchedCountry = countryStr.toLowerCase().includes(kw)
+            return current.has(m.id) && (matchedCity || matchedCountry)
           })
           .map((m) => m.id)
       }
@@ -1119,12 +1164,122 @@ export class MediaService {
     }
   }
 
-  /** 家庭足迹聚合：按城市/国家统计带地点信息的回忆，附坐标与封面 */
+  private buildMetadataPatch(
+    dto: UpdateMediaMetadataDto,
+    existingLocation?: Record<string, any> | null,
+  ): Partial<Media> {
+    const patch: Partial<Media> = {}
+
+    if (dto.takenAt !== undefined) {
+      const parsed = new Date(dto.takenAt)
+      if (Number.isNaN(parsed.getTime()) || parsed.getFullYear() < 1900) {
+        throw new BadRequestException('拍摄日期格式无效')
+      }
+      patch.takenAt = parsed
+      patch.year = parsed.getFullYear()
+      patch.month = parsed.getMonth() + 1
+      patch.day = parsed.getDate()
+    }
+
+    if (dto.clearLocation) {
+      patch.location = null
+    } else if (
+      dto.city !== undefined ||
+      dto.country !== undefined ||
+      dto.lat !== undefined ||
+      dto.lon !== undefined
+    ) {
+      const prev = existingLocation || {}
+      const rawCity = dto.city !== undefined ? dto.city.trim() : String(prev.city || '').trim()
+      const rawCountry =
+        dto.country !== undefined ? dto.country.trim() : String(prev.country || '').trim()
+
+      if (!rawCity && !rawCountry && dto.lat === undefined && dto.lon === undefined) {
+        patch.location = null
+      } else {
+        const matched = lookupChinaCity(rawCity)
+        const city = matched ? matched.name : rawCity || undefined
+        const country = rawCountry || (matched ? '中国' : undefined)
+        const sameCity =
+          city && prev.city && normalizeCityKey(city) === normalizeCityKey(String(prev.city))
+        const lat =
+          dto.lat !== undefined
+            ? dto.lat
+            : matched
+              ? matched.lat
+              : sameCity && typeof prev.lat === 'number'
+                ? prev.lat
+                : undefined
+        const lon =
+          dto.lon !== undefined
+            ? dto.lon
+            : matched
+              ? matched.lon
+              : sameCity && typeof prev.lon === 'number'
+                ? prev.lon
+                : undefined
+
+        patch.location = {
+          ...(city ? { city } : {}),
+          ...(country ? { country } : {}),
+          ...(typeof lat === 'number' ? { lat } : {}),
+          ...(typeof lon === 'number' ? { lon } : {}),
+        }
+      }
+    }
+
+    return patch
+  }
+
+  /** 单张补录/修正拍摄日期与地点 */
+  async updateMetadata(id: string, dto: UpdateMediaMetadataDto, user: ScopeUser) {
+    const media = await this.mediaRepository.findOne({ where: { id } })
+    if (!media || media.deletedAt) throw new NotFoundException('媒体不存在')
+    if (!canMutate(user, media.uploadedBy)) throw new ForbiddenException('无权修改该回忆信息')
+
+    const patch = this.buildMetadataPatch(dto, media.location)
+    if (!Object.keys(patch).length) return media
+
+    await this.mediaRepository.update({ id }, patch)
+    return this.mediaRepository.findOne({ where: { id } })
+  }
+
+  /** 批量补录/修正拍摄日期与地点 */
+  async batchUpdateMetadata(dto: BatchUpdateMediaMetadataDto, user: ScopeUser) {
+    const uniqueIds = [...new Set(dto.mediaIds || [])]
+    if (!uniqueIds.length) throw new BadRequestException('请选择至少一条回忆')
+
+    const rows = await this.mediaRepository.find({
+      where: { id: In(uniqueIds) },
+    })
+    const activeRows = rows.filter((m) => !m.deletedAt)
+    const permitted = activeRows.filter((m) => canMutate(user, m.uploadedBy))
+    if (!permitted.length) {
+      throw new ForbiddenException('没有可修改权限的回忆')
+    }
+
+    const updatedIds: string[] = []
+    for (const item of permitted) {
+      const patch = this.buildMetadataPatch(dto, item.location)
+      if (!Object.keys(patch).length) continue
+      await this.mediaRepository.update({ id: item.id }, patch)
+      updatedIds.push(item.id)
+    }
+
+    return {
+      updatedCount: updatedIds.length,
+      skippedCount: uniqueIds.length - updatedIds.length,
+      updatedIds,
+    }
+  }
+
+  /** 家庭足迹聚合：按城市/国家统计带地点信息的回忆，附坐标、封面、照片/视频数与省份 */
   async getPlaces(user?: ScopeUser) {
     const qb = this.mediaRepository
       .createQueryBuilder('m')
       .select([
         'm.id',
+        'm.mediaType',
         'm.thumbnailPath',
         'm.thumbnails',
         'm.takenAt',
@@ -1142,9 +1297,13 @@ export class MediaService {
       {
         key: string
         city: string
+        province: string
         country: string
         label: string
+        isChina: boolean
         count: number
+        photoCount: number
+        videoCount: number
         lat: number | null
         lon: number | null
         coverMediaId: string
@@ -1157,26 +1316,48 @@ export class MediaService {
     let totalTaggedMedia = 0
     for (const m of rows) {
       const loc = m.location || {}
-      const city = String(loc.city || '').trim()
-      const country = String(loc.country || '').trim()
-      if (!city && !country) continue
+      const rawCity = String(loc.city || '').trim()
+      const rawCountry = String(loc.country || '').trim()
+      if (!rawCity && !rawCountry) continue
+
+      const matched = lookupChinaCity(rawCity)
+      const city = matched ? matched.name : rawCity
+      const country = rawCountry || (matched ? '中国' : '')
+      const province = matched ? matched.province : ''
 
       totalTaggedMedia += 1
-      const key = `${country}|${city}`.toLowerCase()
+      const normCity = normalizeCityKey(city)
+      const key = `${country}|${normCity || city}`.toLowerCase()
       const label = city || country
-      const lat = typeof loc.lat === 'number' && Number.isFinite(loc.lat) ? loc.lat : null
-      const lon = typeof loc.lon === 'number' && Number.isFinite(loc.lon) ? loc.lon : null
+      const lat =
+        typeof loc.lat === 'number' && Number.isFinite(loc.lat)
+          ? loc.lat
+          : matched
+            ? matched.lat
+            : null
+      const lon =
+        typeof loc.lon === 'number' && Number.isFinite(loc.lon)
+          ? loc.lon
+          : matched
+            ? matched.lon
+            : null
+      const isChina = isChinaLocation(city, country, lat, lon)
       const cover = m.thumbnails?.s400 || m.thumbnailPath || ''
       const taken = m.takenAt ? new Date(m.takenAt) : new Date()
+      const isVid = m.mediaType === 'VIDEO'
 
       const existing = bucket.get(key)
       if (!existing) {
         bucket.set(key, {
           key,
           city,
+          province,
           country,
           label,
+          isChina,
           count: 1,
+          photoCount: isVid ? 0 : 1,
+          videoCount: isVid ? 1 : 0,
           lat,
           lon,
           coverMediaId: m.id,
@@ -1186,8 +1367,11 @@ export class MediaService {
         })
       } else {
         existing.count += 1
+        if (isVid) existing.videoCount += 1
+        else existing.photoCount += 1
         if (existing.lat === null && lat !== null) existing.lat = lat
         if (existing.lon === null && lon !== null) existing.lon = lon
+        if (!existing.province && province) existing.province = province
         if (taken.getTime() > existing.latestAt.getTime()) {
           existing.latestAt = taken
           if (cover) {

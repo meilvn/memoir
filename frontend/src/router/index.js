@@ -160,6 +160,28 @@ const routes = [
     },
   },
   {
+    path: '/travel-map',
+    name: 'TravelMap',
+    component: () => import('@/views/TravelMapView.vue'),
+    meta: {
+      title: '3D 旅行地图',
+      requiresAuth: true,
+    },
+  },
+  {
+    path: '/travel-map/:city',
+    name: 'TravelCity',
+    component: () => import('@/views/TravelCityView.vue'),
+    meta: {
+      title: '城市旅行回忆',
+      requiresAuth: true,
+      breadcrumb: [
+        { label: '首页', to: '/' },
+        { label: '旅行地图', to: '/travel-map' },
+      ],
+    },
+  },
+  {
     path: '/slideshow',
     name: 'Slideshow',
     component: () => import('@/views/SlideshowView.vue'),

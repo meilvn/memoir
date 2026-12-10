@@ -59,8 +59,9 @@
       :all-selected="allSelected"
       @toggle-select-all="toggleSelectAll"
       @favorite="batchFavorite"
-      @download="batchDownload"
       @add-to-album="openAlbumPicker"
+      @edit-metadata="openBatchMetadata"
+      @download="batchDownload"
       @delete="batchDelete"
       @cancel="clearSelection"
     />
@@ -197,6 +198,13 @@
       confirm-text="移入回收站"
       @confirm="executeDelete"
     />
+
+    <MediaMetadataModal
+      v-model="batchMetaOpen"
+      :count="selectedIds.size"
+      :saving="savingBatchMeta"
+      @save="handleBatchMetadataSave"
+    />
   </div>
 </template>
 
@@ -214,6 +222,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import Lightbox from '@/components/Lightbox.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import MediaMetadataModal from '@/components/MediaMetadataModal.vue'
 import GalleryToolbar from './gallery/GalleryToolbar.vue'
 import TagCloud from './gallery/TagCloud.vue'
 import GalleryBatchBar from './gallery/GalleryBatchBar.vue'
@@ -776,6 +785,31 @@ async function addToAlbum(albumId) {
     toast.error('加入相册失败')
   } finally {
     savingAlbum.value = false
+  }
+}
+
+const batchMetaOpen = ref(false)
+const savingBatchMeta = ref(false)
+
+function openBatchMetadata() {
+  if (!selectedIds.value.size) return
+  batchMetaOpen.value = true
+}
+
+async function handleBatchMetadataSave(payload) {
+  if (!selectedIds.value.size || savingBatchMeta.value) return
+  savingBatchMeta.value = true
+  try {
+    const mediaIds = Array.from(selectedIds.value)
+    const res = await mediaApi.batchUpdateMetadata({ mediaIds, ...payload })
+    batchMetaOpen.value = false
+    clearSelection()
+    await loadMedia()
+    toast.success(`已更新 ${res?.updatedCount ?? mediaIds.length} 条回忆的时间与地点`)
+  } catch (err) {
+    toast.error(err?.message || '批量更新失败')
+  } finally {
+    savingBatchMeta.value = false
   }
 }
 
