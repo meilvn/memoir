@@ -4,16 +4,16 @@
 
 - [ ] 相册照片归属改为多对多（`album_media` 关联表）
   - 现状：`media.album_id` 是单值外键，一张照片只能属于一个相册；添加时已加「已在其他相册」的冲突校验（409），但产品语义上多对多更合理。
-- [ ] 图片多尺寸输出
-  - 现状：缩略图固定 400px，灯箱直接加载原图（可能 10MB+）。建议生成 200/400/800/1600 多档并配 `srcset`。
+- [x] 图片多尺寸输出
+  - 上传时生成 200/400/800/1600 四档缩略图（`thumbnails` jsonb），卡片挂 `srcset`，灯箱/详情走高档；删除媒体时清理全部档位。老数据无多档，前端回退 `thumbnailPath` / `originalPath`。
 - [ ] 孤儿文件定时清扫任务
   - 删除媒体/用户时已改为「先删库、后删文件」，文件删除失败只记 warn 日志；但仍需一个定时任务扫描 `uploads/` 与 `thumbnails/`，清理库里无记录的文件。
-- [ ] 登录限流 / 密码强度 / reset token 不下发
-  - `forgotPassword` 目前把 token 直接放在响应里；密码仅校验长度 ≥6；登录无失败次数限制。
-- [ ] 上传并发限流
-  - `sharp` / `ffmpeg` 为 CPU 密集操作，多人同时上传大视频会打满 CPU 并阻塞事件循环，建议加信号量（并发 2-3）或改为异步队列生成缩略图。
-- [ ] 批量收藏改用 `setFavorite`
-  - 后端已提供幂等的 `PATCH /media/:id/favorite`（toggle）与 `MediaService#setFavorite`；前端 `GalleryView.vue#batchFavorite` 目前仍逐个 toggle，建议改为显式目标值以支持安全重试。
+- [x] 登录限流 / 密码强度 / reset token 不下发
+  - 登录按账号+IP 滑动窗口限流（5 次锁定 15 分钟，429）；忘记密码响应不再下发 token；密码统一 8 位含字母数字；改密后递增 tokenVersion 使旧 token 失效。
+- [x] 上传并发限流
+  - `ConcurrencyLimit` 同时处理 2 个、排队上限 20，队列满返回 429，避免 sharp/ffmpeg 并发打满 CPU。
+- [x] 批量收藏改用 `setFavorite`
+  - 后端幂等 `PATCH /media/:id/favorite/state`；前端批量收藏改为显式设置珍藏（true），重试不会反转状态。
 
 ## 已修复
 
