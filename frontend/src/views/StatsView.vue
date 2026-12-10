@@ -49,6 +49,61 @@
         </div>
       </section>
 
+      <!-- 回忆主题：AI 标签 / 场景 / 情绪 -->
+      <section v-if="hasTopics" class="panel topic-panel">
+        <div class="panel-head">
+          <h2>回忆主题</h2>
+          <span class="panel-hint">点击标签可前往画廊，按对应条件筛选照片</span>
+        </div>
+        <div class="topic-grid">
+          <div v-if="stats.aiTags.length" class="topic-group">
+            <h3>热门标签</h3>
+            <div class="chips">
+              <button
+                v-for="t in stats.aiTags"
+                :key="t.name"
+                type="button"
+                class="chip chip-tag"
+                @click="goGalleryFilter({ aiTag: t.name })"
+              >
+                {{ t.name }}<span class="count">{{ t.count }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="stats.sceneCategories.length" class="topic-group">
+            <h3>场景类别</h3>
+            <div class="chips">
+              <button
+                v-for="s in stats.sceneCategories"
+                :key="s.name"
+                type="button"
+                class="chip"
+                @click="goGalleryFilter({ sceneCategory: s.name })"
+              >
+                {{ s.name }}<span class="count">{{ s.count }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="stats.emotionalTones.length" class="topic-group">
+            <h3>情绪色调</h3>
+            <div class="chips">
+              <button
+                v-for="e in stats.emotionalTones"
+                :key="e.name"
+                type="button"
+                class="chip"
+                :class="`tone-${e.name}`"
+                @click="goGalleryFilter({ emotionalTone: e.name })"
+              >
+                {{ toneLabel(e.name) }}<span class="count">{{ e.count }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- 洞察卡片 -->
       <section class="insight-grid">
         <div
@@ -145,6 +200,7 @@ const stats = ref({
   total: 0, photos: 0, videos: 0, favorites: 0,
   storageBytes: 0, years: [], yearMax: 0,
   busiestMonth: null, span: null, tagCount: 0, noteCount: 0,
+  aiTags: [], sceneCategories: [], emotionalTones: [],
 })
 const loading = ref(true)
 const valueRefs = ref([])
@@ -175,6 +231,16 @@ const avgSizeText = computed(() => {
 const favPercent = computed(() =>
   stats.value.total ? Math.round((stats.value.favorites / stats.value.total) * 100) : 0,
 )
+
+const TONE_LABEL = { positive: '积极', neutral: '平静', negative: '低落', mixed: '复杂' }
+
+const hasTopics = computed(() =>
+  stats.value.aiTags.length || stats.value.sceneCategories.length || stats.value.emotionalTones.length,
+)
+
+function toneLabel(name) {
+  return TONE_LABEL[name] || name
+}
 
 onMounted(async () => {
   try {
@@ -207,6 +273,11 @@ function goMonthGallery() {
 
 function goGallery() {
   router.push('/gallery')
+}
+
+function goGalleryFilter(params) {
+  const q = new URLSearchParams(params).toString()
+  router.push(`/gallery?${q}`)
 }
 </script>
 
@@ -341,6 +412,93 @@ function goGallery() {
 .panel-hint {
   font-size: $text-xs;
   color: var(--text-muted);
+}
+
+/* ===== 回忆主题 ===== */
+.topic-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: $space-5;
+
+  @media (max-width: $bp-mobile) {
+    grid-template-columns: 1fr;
+    gap: $space-4;
+  }
+}
+
+.topic-group h3 {
+  font-size: $text-xs;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  margin-bottom: $space-3;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: $text-sm;
+  cursor: pointer;
+  background: var(--bg-light);
+  color: var(--text);
+  font-family: inherit;
+  transition: all 0.15s ease;
+
+  &:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  .count {
+    font-size: $text-xs;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &:hover .count {
+    color: var(--primary);
+  }
+}
+
+.chip-tag {
+  background: $primary-soft;
+}
+
+.tone-positive {
+  background: rgba(60, 111, 82, 0.12);
+  color: #3c6f52;
+}
+
+.tone-neutral {
+  background: rgba(94, 126, 150, 0.12);
+  color: #5e7e96;
+}
+
+.tone-mixed {
+  background: rgba(110, 94, 134, 0.12);
+  color: #6e5e86;
+}
+
+.tone-negative {
+  background: var(--bg-light);
+  color: var(--text-secondary);
+}
+
+.tone-positive .count,
+.tone-neutral .count,
+.tone-mixed .count {
+  color: inherit;
+  opacity: 0.7;
 }
 
 /* ===== 年度柱状图 ===== */

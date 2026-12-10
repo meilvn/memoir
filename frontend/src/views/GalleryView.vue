@@ -58,6 +58,12 @@
       找到 <strong>{{ total }}</strong> 条与「{{ keyword }}」相关的回忆
     </div>
 
+    <!-- AI 主题筛选提示条 -->
+    <div v-else-if="aiFilterActive && !loading" class="result-bar">
+      {{ aiFilterLabel }}
+      <button class="result-clear" @click="clearAiFilter">清除</button>
+    </div>
+
     <div v-if="loading" class="loading-grid">
       <SkeletonCard v-for="n in 12" :key="n" variant="media" showText />
     </div>
@@ -111,7 +117,7 @@
       <p v-if="keyword">没有找到与「{{ keyword }}」相关的回忆，换个词试试</p>
       <p v-else-if="filterFav">还没有收藏任何回忆，点心形标记珍藏喜欢的瞬间</p>
       <p v-else>画廊还没有照片呢</p>
-      <button v-if="keyword || filterFav || filterMonth" class="btn btn-secondary" @click="resetFilters">查看全部回忆</button>
+      <button v-if="keyword || filterFav || filterMonth || aiFilterActive" class="btn btn-secondary" @click="resetFilters">查看全部回忆</button>
       <label v-else class="btn btn-primary">
         <AppIcon name="upload" :size="15" />
         上传第一张照片
@@ -189,6 +195,9 @@ const filterFav = ref(false)
 const keyword = ref('')
 const activeTag = ref('')
 const filterMonth = ref('')
+const aiTag = ref('')
+const sceneCategory = ref('')
+const emotionalTone = ref('')
 const tags = ref([])
 const tagsExpanded = ref(false)
 const showDateFilter = ref(false)
@@ -214,8 +223,18 @@ let observer = null
 let debounceTimer = null
 let rafId = null
 
+const aiFilterActive = computed(() => aiTag.value || sceneCategory.value || emotionalTone.value)
+
+const aiFilterLabel = computed(() => {
+  const parts = []
+  if (aiTag.value) parts.push(`AI 标签「${aiTag.value}」`)
+  if (sceneCategory.value) parts.push(`场景「${sceneCategory.value}」`)
+  if (emotionalTone.value) parts.push(`情绪「${toneText(emotionalTone.value)}」`)
+  return parts.join(' · ')
+})
+
 const hasActiveFilters = computed(() => {
-  return !!(keyword.value || filterType.value || filterFav.value || activeTag.value || filterMonth.value || dateRange.value.start)
+  return !!(keyword.value || filterType.value || filterFav.value || activeTag.value || filterMonth.value || dateRange.value.start || aiFilterActive.value)
 })
 
 // ===== 卡片 3D 倾斜（全局事件委托，作用于 .media-card）=====
@@ -399,6 +418,12 @@ watch(sortedItems, (newItems, oldItems) => {
 onMounted(async () => {
   const qMonth = Number(route.query.month)
   if (qMonth >= 1 && qMonth <= 12) filterMonth.value = qMonth
+  const qAiTag = route.query.aiTag
+  const qScene = route.query.sceneCategory
+  const qTone = route.query.emotionalTone
+  if (typeof qAiTag === 'string' && qAiTag.trim()) aiTag.value = qAiTag.trim()
+  if (typeof qScene === 'string' && qScene.trim()) sceneCategory.value = qScene.trim()
+  if (typeof qTone === 'string' && qTone.trim()) emotionalTone.value = qTone.trim()
   await loadMedia()
   loadTags()
   columnCount.value = resolveColumnCount()
@@ -472,12 +497,27 @@ function clearMonth() {
   loadMedia()
 }
 
+const TONE_LABEL = { positive: '积极', neutral: '平静', negative: '低落', mixed: '复杂' }
+function toneText(name) {
+  return TONE_LABEL[name] || name
+}
+
+function clearAiFilter() {
+  aiTag.value = ''
+  sceneCategory.value = ''
+  emotionalTone.value = ''
+  loadMedia()
+}
+
 function resetFilters() {
   keyword.value = ''
   filterType.value = ''
   filterFav.value = false
   activeTag.value = ''
   filterMonth.value = ''
+  aiTag.value = ''
+  sceneCategory.value = ''
+  emotionalTone.value = ''
   dateRange.value = { start: '', end: '' }
   loadMedia()
 }
@@ -492,6 +532,9 @@ async function loadMedia(reset = true) {
       keyword: keyword.value.trim() || undefined,
       tag: activeTag.value || undefined,
       month: filterMonth.value || undefined,
+      aiTag: aiTag.value || undefined,
+      sceneCategory: sceneCategory.value || undefined,
+      emotionalTone: emotionalTone.value || undefined,
       sortBy: sortBy.value,
       page: currentPage.value,
       limit: 100,

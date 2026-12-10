@@ -439,6 +439,7 @@ export class MediaService {
         total: 0, photos: 0, videos: 0, favorites: 0,
         storageBytes: 0, years: [], yearMax: 0,
         busiestMonth: null, span: null, tagCount: 0, noteCount: 0,
+        aiTags: [], sceneCategories: [], emotionalTones: [],
       }
     }
 
@@ -484,6 +485,33 @@ export class MediaService {
       for (const t of n.tags || []) if (t) tagSet.add(String(t))
     }
 
+    // AI 主题聚合：本地视觉模型打的标签/场景/情绪，同样限定在可见媒体内
+    const aiRows = visibleIds.length
+      ? await this.mediaRepository.manager.find(Media, {
+          where: { id: In(visibleIds) },
+          select: { aiTags: true, sceneCategory: true, emotionalTone: true },
+        })
+      : []
+    const aiTagCount = new Map<string, number>()
+    const sceneCount = new Map<string, number>()
+    const toneCount = new Map<string, number>()
+    for (const m of aiRows) {
+      for (const t of m.aiTags || []) {
+        if (t) aiTagCount.set(String(t), (aiTagCount.get(String(t)) || 0) + 1)
+      }
+      if (m.sceneCategory) {
+        sceneCount.set(m.sceneCategory, (sceneCount.get(m.sceneCategory) || 0) + 1)
+      }
+      if (m.emotionalTone) {
+        toneCount.set(m.emotionalTone, (toneCount.get(m.emotionalTone) || 0) + 1)
+      }
+    }
+    const toTopN = (map: Map<string, number>, n: number) =>
+      [...map.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, n)
+        .map(([name, count]) => ({ name, count: Number(count) }))
+
     return {
       total,
       photos: Number(byType.find((r: any) => r.t === 'PHOTO')?.c || 0),
@@ -498,6 +526,9 @@ export class MediaService {
       span: span[0] ? { from: Number(span[0].minY), to: Number(span[0].maxY) } : null,
       tagCount: tagSet.size,
       noteCount: Number(noteCount),
+      aiTags: toTopN(aiTagCount, 12),
+      sceneCategories: toTopN(sceneCount, 8),
+      emotionalTones: toTopN(toneCount, 6),
     }
   }
 
