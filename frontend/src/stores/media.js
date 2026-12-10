@@ -3,8 +3,8 @@ import { ref } from 'vue'
 import { mediaApi, notesApi, API_BASE, peekSignedUrl } from '@/api'
 import { prefetchSignedUrls, signOne } from '@/composables/useSignedUrl'
 
-// Placeholder SVG for broken images
-const PLACEHOLDER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#F2EDE4"/><text x="200" y="160" text-anchor="middle" fill="#A79E93" font-family="sans-serif" font-size="14">图片加载失败</text></svg>`
+// 深浅模式通用的占位 SVG（暖灰半透明，避免深色模式像浅色补丁）
+const PLACEHOLDER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#8A8177" fill-opacity="0.14"/><text x="200" y="156" text-anchor="middle" fill="#8A8177" font-family="sans-serif" font-size="14">图片加载失败</text></svg>`
 export const PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(PLACEHOLDER_SVG)}`
 
 export const useMediaStore = defineStore('media', () => {

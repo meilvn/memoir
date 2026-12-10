@@ -2,8 +2,10 @@
   <div class="stories-root">
   <div class="stories-page">
     <header class="page-head">
-      <p class="eyebrow">Family Stories</p>
-      <h1 class="page-title">回忆故事墙</h1>
+      <div>
+        <p class="eyebrow">Family Stories</p>
+        <h1 class="page-title">回忆故事墙</h1>
+      </div>
       <button class="btn btn-primary write-btn" @click="openPicker">
         <AppIcon name="plus" :size="16" />
         写故事
@@ -368,12 +370,13 @@ async function executeDelete() {
 }
 
 .page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: $space-4;
   margin-bottom: $space-6;
-  padding: $space-4 $space-5;
-  background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.04) 0%, rgba(var(--primary-rgb), 0.01) 100%);
-  border-radius: $radius-lg;
-  border: 1px solid var(--border);
-  text-align: center;
+  padding: $space-1 0 $space-5;
+  border-bottom: 1px solid var(--border);
 }
 
 .page-title {
@@ -669,7 +672,7 @@ $delete-width: 84px;
 
 // 写故事按钮
 .write-btn {
-  margin-top: $space-4;
+  flex-shrink: 0;
 }
 
 // 照片选择器

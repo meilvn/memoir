@@ -223,7 +223,6 @@ let lastSelectedIndex = -1
 const scrollSentinel = ref(null)
 let observer = null
 let debounceTimer = null
-let rafId = null
 
 const aiFilterActive = computed(() => aiTag.value || sceneCategory.value || emotionalTone.value)
 
@@ -247,123 +246,6 @@ const hasActiveFilters = computed(() => {
     || aiFilterActive.value
   )
 })
-
-// ===== 卡片 3D 倾斜（全局事件委托，作用于 .media-card）=====
-let lastHoveredCard = null
-let isTrackingInitialized = false
-
-const tiltConfig = {
-  angle: 1.5,
-  lift: -4,
-  perspective: 800,
-}
-
-function updateTiltConfig() {
-  try {
-    const style = getComputedStyle(document.documentElement)
-    tiltConfig.angle = parseFloat(style.getPropertyValue('--tilt-angle')) || 1.5
-    tiltConfig.lift = parseFloat(style.getPropertyValue('--tilt-lift')) || -4
-    tiltConfig.perspective = parseFloat(style.getPropertyValue('--perspective')) || 800
-  } catch {
-    // 使用默认值
-  }
-}
-
-function applyTiltEffect(card, e) {
-  const rect = card.getBoundingClientRect()
-
-  // 边界检查：防止除以零
-  if (rect.width === 0 || rect.height === 0) return
-
-  // 限制坐标在元素范围内
-  const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width))
-  const y = Math.max(0, Math.min(e.clientY - rect.top, rect.height))
-
-  const centerX = rect.width / 2
-  const centerY = rect.height / 2
-
-  // 限制最大旋转角度，防止过度倾斜
-  const maxAngle = tiltConfig.angle * 1.5
-  const rotateX = Math.max(-maxAngle, Math.min(((y - centerY) / centerY) * -tiltConfig.angle, maxAngle))
-  const rotateY = Math.max(-maxAngle, Math.min(((x - centerX) / centerX) * tiltConfig.angle, maxAngle))
-
-  // 使用 transform3d 强制 GPU 加速
-  card.style.transform = `perspective(${tiltConfig.perspective}px) translate3d(0, ${tiltConfig.lift}px, 0) rotateX(${rotateX}deg) rotateY(${rotateY}deg)`
-}
-
-function handleGlobalMouseMove(e) {
-  if (batchMode.value) return
-
-  const gallery = document.querySelector('.masonry-gallery')
-  if (!gallery || !gallery.contains(e.target)) return
-
-  const card = e.target.closest('.media-card')
-  if (card) {
-    if (rafId) return
-    rafId = requestAnimationFrame(() => {
-      applyTiltEffect(card, e)
-      lastHoveredCard = card
-      rafId = null
-    })
-  }
-}
-
-function handleGlobalMouseLeave() {
-  if (lastHoveredCard) {
-    lastHoveredCard.classList.add('media-card--resetting')
-    lastHoveredCard.style.transform = ''
-
-    setTimeout(() => {
-      lastHoveredCard?.classList.remove('media-card--resetting')
-    }, 300)
-
-    lastHoveredCard = null
-  }
-  if (rafId) {
-    cancelAnimationFrame(rafId)
-    rafId = null
-  }
-}
-
-let mouseTracker = null
-let initRetries = 0
-const MAX_INIT_RETRIES = 5
-
-function setupGlobalMouseTracking() {
-  if (isTrackingInitialized) return
-
-  const gallery = document.querySelector('.masonry-gallery')
-  if (!gallery) {
-    // 重试机制：DOM 可能还未完全渲染
-    if (initRetries < MAX_INIT_RETRIES) {
-      initRetries++
-      setTimeout(() => {
-        setupGlobalMouseTracking()
-      }, 200)
-    }
-    return
-  }
-
-  initRetries = 0
-  mouseTracker = (e) => handleGlobalMouseMove(e)
-  updateTiltConfig()
-  gallery.addEventListener('mousemove', mouseTracker)
-  gallery.addEventListener('mouseleave', handleGlobalMouseLeave)
-  isTrackingInitialized = true
-}
-
-function cleanupGlobalMouseTracking() {
-  if (mouseTracker) {
-    const gallery = document.querySelector('.masonry-gallery')
-    if (gallery) {
-      gallery.removeEventListener('mousemove', mouseTracker)
-      gallery.removeEventListener('mouseleave', handleGlobalMouseLeave)
-    }
-    mouseTracker = null
-    isTrackingInitialized = false
-    initRetries = 0
-  }
-}
 
 // 视图偏好持久化
 try {
@@ -417,15 +299,6 @@ function onResize() {
   }, 120)
 }
 
-// 画廊从无到有时重新初始化鼠标跟踪
-watch(sortedItems, (newItems, oldItems) => {
-  if (newItems.length > 0 && (!oldItems || oldItems.length === 0)) {
-    setTimeout(() => {
-      setupGlobalMouseTracking()
-    }, 100)
-  }
-})
-
 let syncingQuery = false
 let skipNextQueryWatch = false
 
@@ -472,9 +345,6 @@ onMounted(async () => {
   window.addEventListener('resize', onResize)
   await nextTick()
   setupInfiniteScroll()
-  setTimeout(() => {
-    setupGlobalMouseTracking()
-  }, 100)
 })
 
 // 已停留在画廊页时，再次通过小陶跳转带参画廊链接也能立即生效
@@ -493,10 +363,8 @@ watch(
 onBeforeUnmount(() => {
   if (debounceTimer) clearTimeout(debounceTimer)
   if (observer) observer.disconnect()
-  if (rafId) cancelAnimationFrame(rafId)
   if (resizeTimer) clearTimeout(resizeTimer)
   window.removeEventListener('resize', onResize)
-  cleanupGlobalMouseTracking()
 })
 
 watch([filterType, filterFav, activeTag, sortBy], async () => {

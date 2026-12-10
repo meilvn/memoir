@@ -1,7 +1,7 @@
 <template>
-  <div id="app" class="app-wrapper">
+  <div class="app-wrapper">
     <div class="loading-bar" :class="{ visible: loading }" />
-    <AppNavbar v-if="showNavbar" />
+    <AppNavbar v-if="showNavbar" :scrolled="isScrolled" />
     <FamilyStatusBar v-if="showNavbar" />
     <div class="app-body">
       <main class="main-content">
@@ -52,6 +52,7 @@ const route = useRoute()
 
 const showNavbar = computed(() => authStore.isLoggedIn)
 const showScrollTop = ref(false)
+const isScrolled = ref(false)
 const loading = ref(false)
 
 // 小陶助手面板：由 PetMascot 点击唤起，面板自身也可请求收起
@@ -96,13 +97,7 @@ function onLeave() {
 
 function onScroll() {
   showScrollTop.value = window.scrollY > 400
-  const navbar = document.querySelector('.navbar')
-  if (navbar) {
-    navbar.style.boxShadow = window.scrollY > 10
-      ? '0 4px 20px rgba(0, 0, 0, 0.08)'
-      : '0 1px 0 rgba(0, 0, 0, 0.04)'
-    navbar.style.borderColor = window.scrollY > 10 ? 'var(--border)' : 'transparent'
-  }
+  isScrolled.value = window.scrollY > 10
 }
 
 function scrollToTop() {

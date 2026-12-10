@@ -226,13 +226,11 @@ function onDateChange() {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  margin-bottom: $space-6;
+  margin-bottom: $space-5;
   flex-wrap: wrap;
   gap: $space-4;
-  padding: $space-5;
-  background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.03) 0%, rgba(var(--primary-rgb), 0.01) 100%);
-  border-radius: $radius-lg;
-  border: 1px solid var(--border);
+  padding: $space-1 0 $space-5;
+  border-bottom: 1px solid var(--border);
 }
 
 .eyebrow {

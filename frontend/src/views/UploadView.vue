@@ -244,11 +244,8 @@ onBeforeUnmount(() => {
 
 .upload-head {
   margin-bottom: $space-6;
-  padding: $space-6 $space-5;
-  background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.04) 0%, rgba(var(--primary-rgb), 0.01) 100%);
-  border-radius: $radius-lg;
-  border: 1px solid var(--border);
-  text-align: center;
+  padding: $space-1 0 $space-5;
+  border-bottom: 1px solid var(--border);
 }
 
 .page-title {

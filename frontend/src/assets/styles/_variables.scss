@@ -39,8 +39,8 @@ $font-mono: 'SF Mono', 'Consolas', 'Liberation Mono', 'Courier New', monospace;
 // 手机 ≤640px；平板 641–1024px；桌面 ≥1025px
 $bp-mobile: 640px;
 $bp-tablet: 1024px;
-// 导航全显起点：11 项横向导航需要更宽空间，≤此宽度折叠进“更多”抽屉（覆盖 iPad 横屏 ~1080）
-$bp-nav-desktop: 1280px;
+// 导航全显起点：精简为 6 项核心导航后，平板横屏及以上（≥1025px）即可全显
+$bp-nav-desktop: $bp-tablet;
 
 // ----- 字号阶 -----
 $text-xs: 0.75rem;
@@ -70,10 +70,10 @@ $radius-lg: 16px;
 $radius-xl: 24px;
 $radius-full: 999px;
 
-// ----- 阴影（增强层次感）-----
-$shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
-$shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.04);
-$shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.12), 0 4px 8px rgba(0, 0, 0, 0.06);
+// ----- 阴影（走主题语义变量：浅色暖棕墨 / 深色深暖影 + 顶部微光）-----
+$shadow-sm: var(--shadow-sm);
+$shadow-md: var(--shadow-md);
+$shadow-lg: var(--shadow-lg);
 
 // ----- 动效（两档时长：120ms 即时反馈 / 240ms 进场与位移）-----
 $ease-out: cubic-bezier(0.22, 1, 0.36, 1);

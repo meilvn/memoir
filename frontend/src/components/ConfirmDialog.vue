@@ -4,7 +4,7 @@
       <div v-if="modelValue" class="confirm-overlay">
         <div class="confirm-card card" role="dialog" aria-modal="true" :aria-label="title">
           <div class="confirm-icon">
-            <AppIcon name="trash" :size="22" />
+            <AppIcon :name="icon" :size="22" />
           </div>
           <h3 class="confirm-title">{{ title }}</h3>
           <p class="confirm-msg">{{ message }}</p>
@@ -28,6 +28,7 @@ const props = defineProps({
   message: { type: String, default: '确定要删除吗？此操作不可撤销。' },
   confirmText: { type: String, default: '删除' },
   cancelText: { type: String, default: '取消' },
+  icon: { type: String, default: 'trash' },
 })
 
 const emit = defineEmits(['update:modelValue', 'confirm'])

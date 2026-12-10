@@ -156,12 +156,11 @@ function goDetail(id) {
 .page-head {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: flex-end;
+  gap: $space-4;
   margin-bottom: $space-6;
-  padding: $space-5;
-  background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.04) 0%, rgba(var(--primary-rgb), 0.01) 100%);
-  border-radius: $radius-lg;
-  border: 1px solid var(--border);
+  padding: $space-1 0 $space-5;
+  border-bottom: 1px solid var(--border);
 }
 
 .page-title {
@@ -194,7 +193,7 @@ function goDetail(id) {
 
   &:hover {
     transform: translateY(-4px);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+    box-shadow: $shadow-lg;
   }
 }
 
@@ -275,7 +274,7 @@ function goDetail(id) {
 .skeleton-album {
   aspect-ratio: 16 / 10;
   border-radius: $radius-md;
-  background: linear-gradient(90deg, var(--bg-light) 25%, color-mix(in srgb, var(--bg-light) 93%, white) 50%, var(--bg-light) 75%);
+  background: linear-gradient(90deg, var(--bg-light) 25%, color-mix(in srgb, var(--bg-light) 84%, var(--text-muted)) 50%, var(--bg-light) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
 }

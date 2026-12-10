@@ -220,10 +220,8 @@ function formatDuration(seconds) {
 
 .page-head {
   margin-bottom: $space-6;
-  padding: $space-5;
-  background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.04) 0%, rgba(var(--primary-rgb), 0.01) 100%);
-  border-radius: $radius-lg;
-  border: 1px solid var(--border);
+  padding: $space-1 0 $space-5;
+  border-bottom: 1px solid var(--border);
 }
 
 .eyebrow {
@@ -422,7 +420,7 @@ function formatDuration(seconds) {
 
   &:hover {
     border-color: var(--border-strong);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    box-shadow: $shadow-md;
 
     img {
       transform: scale(1.06);
@@ -492,7 +490,7 @@ function formatDuration(seconds) {
 
 .skeleton-year,
 .skeleton-month {
-  background: linear-gradient(90deg, var(--bg-light) 25%, color-mix(in srgb, var(--bg-light) 90%, white) 50%, var(--bg-light) 75%);
+  background: linear-gradient(90deg, var(--bg-light) 25%, color-mix(in srgb, var(--bg-light) 84%, var(--text-muted)) 50%, var(--bg-light) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
   border-radius: $radius-sm;

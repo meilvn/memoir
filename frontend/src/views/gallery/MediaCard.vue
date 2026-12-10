@@ -265,16 +265,17 @@ function formatDuration(seconds) {
   position: relative;
   background: var(--bg-light);
   border: 1px solid var(--border);
-  transform-style: preserve-3d;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-  // 启用 GPU 加速
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  will-change: transform;
+  box-shadow: $shadow-sm;
+  transition: transform 0.24s $ease-out, box-shadow 0.24s $ease-out, border-color 0.24s $ease-out;
 
   &:hover {
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12), 0 4px 8px rgba(0, 0, 0, 0.06);
+    transform: translateY(-3px);
+    box-shadow: $shadow-md;
     border-color: var(--border-strong);
+
+    img {
+      transform: scale(1.025);
+    }
 
     .card-overlay {
       opacity: 1;
@@ -286,18 +287,12 @@ function formatDuration(seconds) {
     height: 100%;
     object-fit: cover;
     display: block;
-    transition: opacity 0.2s;
-    will-change: opacity;
+    transition: transform 0.45s $ease-out, opacity 0.25s $ease-out;
   }
 
   &.selected {
     border-color: var(--primary);
-    box-shadow: 0 0 0 2px $primary-soft, 0 8px 24px rgba(0, 0, 0, 0.1);
-  }
-
-  // 平滑过渡：鼠标离开时
-  &--resetting {
-    transition: transform 0.3s ease-in !important;
+    box-shadow: 0 0 0 2px $primary-soft, $shadow-md;
   }
 }
 
@@ -361,8 +356,7 @@ function formatDuration(seconds) {
 
   .card-img {
     filter: blur(8px);
-    transition: filter 0.4s ease, opacity 0.25s;
-    will-change: filter, opacity;
+    transition: filter 0.36s $ease-out, transform 0.45s $ease-out, opacity 0.24s $ease-out;
 
     &.loaded {
       filter: blur(0);
@@ -376,7 +370,7 @@ function formatDuration(seconds) {
   .img-shimmer {
     position: absolute;
     inset: 0;
-    background: linear-gradient(90deg, var(--bg-light) 25%, color-mix(in srgb, var(--bg-light) 93%, white) 50%, var(--bg-light) 75%);
+    background: linear-gradient(90deg, var(--bg-light) 25%, color-mix(in srgb, var(--bg-light) 84%, var(--text-muted)) 50%, var(--bg-light) 75%);
     background-size: 200% 100%;
     animation: shimmer 1.5s infinite;
     pointer-events: none;
