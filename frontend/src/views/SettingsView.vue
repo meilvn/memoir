@@ -167,6 +167,16 @@
       <div class="settings-card card">
         <div class="setting-item">
           <div class="setting-info">
+            <p class="setting-label">长辈大字版（关怀模式）</p>
+            <p class="setting-desc">放大全站文字与按钮触控区，增强文字对比度，让爸妈看得更舒服</p>
+          </div>
+          <label class="toggle">
+            <input v-model="settingsStore.prefs.elderMode" type="checkbox" @change="onPrefsChange" />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+        <div class="setting-item">
+          <div class="setting-info">
             <p class="setting-label">自动播放幻灯片</p>
             <p class="setting-desc">在灯箱中打开图片时自动轮播</p>
           </div>

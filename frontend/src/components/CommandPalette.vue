@@ -131,8 +131,16 @@ const quickActions = computed(() => [
   { id: 'act-upload', icon: 'upload', title: '上传回忆', desc: '拖拽或选择照片与视频', action: () => router.push('/upload') },
   { id: 'act-review', icon: 'sparkle', title: '年度回忆报告', desc: '按年份浏览精选画报与九宫格', action: () => router.push('/year-review') },
   { id: 'act-places', icon: 'pin', title: '家庭足迹', desc: '按去过的城市与地点重温旅行', action: () => router.push('/places') },
+  { id: 'act-slideshow', icon: 'tv', title: '客厅电视放映室', desc: '全屏沉浸轮播家庭照片，支持遥控器与投屏', action: () => router.push('/slideshow') },
   { id: 'act-timeline', icon: 'clock', title: '时光时间线', desc: '按年月回溯家庭生活轨迹', action: () => router.push('/timeline') },
   { id: 'act-trash', icon: 'trash', title: '回收站', desc: '找回 30 天内误删的照片', action: () => router.push('/trash') },
+  {
+    id: 'act-elder',
+    icon: 'eye',
+    title: settingsStore.prefs.elderMode ? '关闭长辈大字版' : '开启长辈大字版（关怀模式）',
+    desc: '放大字号与高对比度，更适合父母阅读',
+    action: () => settingsStore.toggleElderMode(),
+  },
   {
     id: 'act-theme',
     icon: isDark.value ? 'sun' : 'moon',

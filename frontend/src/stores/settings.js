@@ -10,6 +10,7 @@ const DEFAULT_PREFS = {
   autoplay: false,
   showProgress: true,
   animations: true,
+  elderMode: false,
 }
 
 function readStored() {
@@ -51,6 +52,14 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
+  function applyElderMode() {
+    if (prefs.elderMode) {
+      document.documentElement.setAttribute('data-elder', 'on')
+    } else {
+      document.documentElement.removeAttribute('data-elder')
+    }
+  }
+
   function setTheme(t) {
     if (!VALID.includes(t)) t = 'system'
     theme.value = t
@@ -66,14 +75,21 @@ export const useSettingsStore = defineStore('settings', () => {
       autoplay: Boolean(prefs.autoplay),
       showProgress: Boolean(prefs.showProgress),
       animations: Boolean(prefs.animations),
+      elderMode: Boolean(prefs.elderMode),
     }))
     applyMotion()
+    applyElderMode()
+  }
+
+  function toggleElderMode() {
+    savePrefs({ elderMode: !prefs.elderMode })
   }
 
   // 挂载前调用：恢复用户选择，并在“跟随系统”时监听系统变化
   function initTheme() {
     apply(theme.value)
     applyMotion()
+    applyElderMode()
     if (!mql) {
       mql = window.matchMedia('(prefers-color-scheme: dark)')
       mql.addEventListener?.('change', () => {
@@ -90,5 +106,5 @@ export const useSettingsStore = defineStore('settings', () => {
     return usersApi.changePassword(data)
   }
 
-  return { theme, prefs, setTheme, savePrefs, initTheme, updateProfile, changePassword }
+  return { theme, prefs, setTheme, savePrefs, toggleElderMode, initTheme, updateProfile, changePassword }
 })

@@ -7,19 +7,29 @@
         <p class="page-sub">翻阅这一年里被镜头留住的光影、故事与足迹</p>
       </div>
 
-      <div v-if="review.availableYears.length" class="year-pills" role="tablist" aria-label="选择年份">
-        <button
-          v-for="y in review.availableYears"
-          :key="y"
-          type="button"
-          class="year-pill"
-          :class="{ active: y === activeYear }"
-          role="tab"
-          :aria-selected="y === activeYear"
-          @click="selectYear(y)"
+      <div class="head-right">
+        <div v-if="review.availableYears.length" class="year-pills" role="tablist" aria-label="选择年份">
+          <button
+            v-for="y in review.availableYears"
+            :key="y"
+            type="button"
+            class="year-pill"
+            :class="{ active: y === activeYear }"
+            role="tab"
+            :aria-selected="y === activeYear"
+            @click="selectYear(y)"
+          >
+            {{ y }}
+          </button>
+        </div>
+        <router-link
+          v-if="review.summary.total > 0"
+          :to="{ path: '/slideshow', query: { source: 'year', year: String(activeYear) } }"
+          class="btn btn-secondary"
         >
-          {{ y }}
-        </button>
+          <AppIcon name="tv" :size="15" />
+          <span>放映这一年</span>
+        </router-link>
       </div>
     </header>
 
@@ -391,6 +401,13 @@ onMounted(() => {
   margin-top: 6px;
   font-size: $text-sm;
   color: var(--text-secondary);
+}
+
+.head-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $space-3;
 }
 
 .year-pills {

@@ -160,6 +160,16 @@ const routes = [
     },
   },
   {
+    path: '/slideshow',
+    name: 'Slideshow',
+    component: () => import('@/views/SlideshowView.vue'),
+    meta: {
+      title: '客厅电视放映室',
+      requiresAuth: true,
+      fullscreen: true,
+    },
+  },
+  {
     path: '/admin/users',
     name: 'AdminUsers',
     component: () => import('@/views/admin/AdminUsersView.vue'),

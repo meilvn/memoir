@@ -25,7 +25,12 @@
     <div v-else-if="items.length" class="trash-grid">
       <article v-for="item in items" :key="item.id" class="trash-card">
         <div class="trash-media">
-          <img :src="mediaStore.thumbUrl(item, 's400')" :alt="item.filename" loading="lazy" />
+          <img
+            :src="mediaStore.thumbUrl(item, 's400')"
+            :alt="item.filename"
+            decoding="async"
+            @error="onImgError"
+          />
           <span class="trash-days" :class="{ urgent: item.daysLeft <= 3 }">
             剩余 {{ item.daysLeft }} 天
           </span>
@@ -82,7 +87,8 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { mediaApi } from '@/api'
-import { useMediaStore } from '@/stores/media'
+import { useMediaStore, PLACEHOLDER } from '@/stores/media'
+import { prefetchSignedUrls } from '@/composables/useSignedUrl'
 import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
@@ -105,6 +111,8 @@ async function loadTrash() {
   try {
     const data = await mediaApi.getTrash({ page: 1, limit: 100 })
     items.value = data?.items || []
+    const extraPaths = items.value.map((x) => x.thumbnails?.s400).filter(Boolean)
+    if (extraPaths.length) await prefetchSignedUrls(extraPaths)
     await mediaStore.prefetchUrls(items.value, ['thumbnailPath', 'originalPath'])
   } catch {
     toast.error('加载回收站失败')
@@ -164,6 +172,10 @@ function formatDate(dateStr) {
   if (!dateStr) return ''
   const d = new Date(dateStr)
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`
+}
+
+function onImgError(e) {
+  if (e?.target && e.target.src !== PLACEHOLDER) e.target.src = PLACEHOLDER
 }
 
 onMounted(loadTrash)

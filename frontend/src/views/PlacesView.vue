@@ -261,12 +261,14 @@ onMounted(async () => {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: $space-3;
+  flex-wrap: wrap;
+  gap: 6px $space-3;
   margin-bottom: $space-3;
 
   h2 {
     font-size: $text-lg;
     font-weight: 600;
+    white-space: nowrap;
   }
 }
 
@@ -319,8 +321,12 @@ onMounted(async () => {
 
   .pin-label {
     fill: var(--text-primary);
-    font-size: 12px;
-    font-weight: 500;
+    font-size: 13.5px;
+    font-weight: 600;
+    paint-order: stroke;
+    stroke: var(--bg-card);
+    stroke-width: 3px;
+    stroke-linejoin: round;
   }
 
   &:hover .pin-halo,

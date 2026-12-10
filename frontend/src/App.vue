@@ -32,7 +32,7 @@
       @state="petState = $event"
     />
     <CommandPalette v-if="showNavbar" />
-    <button class="scroll-top" :class="{ visible: showScrollTop }" title="回到顶部" @click="scrollToTop">
+    <button v-if="showNavbar" class="scroll-top" :class="{ visible: showScrollTop }" title="回到顶部" @click="scrollToTop">
       <AppIcon name="chevronUp" :size="20" />
     </button>
   </div>
@@ -56,7 +56,7 @@ const authStore = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 
-const showNavbar = computed(() => authStore.isLoggedIn)
+const showNavbar = computed(() => authStore.isLoggedIn && !route.meta.fullscreen)
 const showScrollTop = ref(false)
 const isScrolled = ref(false)
 const loading = ref(false)

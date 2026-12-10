@@ -37,6 +37,13 @@
         <p class="album-count">共 {{ albumMedia.length }} 张照片</p>
       </div>
       <div class="album-header-actions">
+        <router-link
+          v-if="albumMedia.length"
+          :to="{ path: '/slideshow', query: { source: 'album', albumId: album.id } }"
+          class="btn btn-secondary"
+        >
+          <AppIcon name="tv" :size="14" />电视放映
+        </router-link>
         <button
           v-if="albumMedia.length"
           class="btn btn-secondary"

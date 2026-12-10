@@ -119,6 +119,14 @@
                 <AppIcon name="pin" :size="15" />
                 <span>家庭足迹</span>
               </router-link>
+              <router-link to="/slideshow" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
+                <AppIcon name="tv" :size="15" />
+                <span>客厅电视放映</span>
+              </router-link>
+              <button type="button" class="dropdown-item" role="menuitem" @click="toggleElder">
+                <AppIcon name="eye" :size="15" />
+                <span>长辈大字版：{{ settingsStore.prefs.elderMode ? '已开启' : '关闭' }}</span>
+              </button>
               <router-link to="/trash" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
                 <AppIcon name="trash" :size="15" />
                 <span>回收站</span>
@@ -286,6 +294,11 @@ const isDark = computed(() => {
 
 function toggleTheme() {
   settingsStore.setTheme(isDark.value ? 'light' : 'dark')
+}
+
+function toggleElder() {
+  settingsStore.toggleElderMode()
+  userMenuOpen.value = false
 }
 
 function openQuickSearch() {
