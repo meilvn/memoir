@@ -23,6 +23,14 @@ export class Family {
   @Column({ name: 'owner_id', type: 'varchar' })
   ownerId: string
 
+  /** 家庭组邀请短码（7 天有效，可随时刷新） */
+  @Index('UQ_families_invite_code', { unique: true })
+  @Column({ name: 'invite_code', type: 'varchar', length: 16, nullable: true })
+  inviteCode: string | null
+
+  @Column({ name: 'invite_expires_at', type: 'datetime', nullable: true })
+  inviteExpiresAt: Date | null
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date
 

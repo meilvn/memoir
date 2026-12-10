@@ -1,9 +1,12 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common'
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository, In } from 'typeorm'
 import { Note } from '@notes/entities/note.entity'
+import { MediaComment } from '@notes/entities/media-comment.entity'
 import { Media } from '../media/entities/media.entity'
+import { User } from '@users/entities/user.entity'
 import { CreateNoteDto } from '@notes/dto/create-note.dto'
+import { ScopeUser, applyVisibility } from '@common/family-scope'
 
 @Injectable()
 export class NotesService {
@@ -12,6 +15,8 @@ export class NotesService {
     private notesRepository: Repository<Note>,
     @InjectRepository(Media)
     private mediaRepository: Repository<Media>,
+    @InjectRepository(MediaComment)
+    private commentsRepository: Repository<MediaComment>,
   ) {}
 
   // 一个媒体只对应一条备注，这里是 upsert 语义。
@@ -79,5 +84,90 @@ export class NotesService {
     return [...counter.entries()]
       .map(([tag, count]) => ({ tag, count }))
       .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+  }
+
+  // ===== 家人故事接龙 / 补充记忆 =====
+  private async assertVisibleMedia(mediaId: string, user?: ScopeUser) {
+    const qb = this.mediaRepository
+      .createQueryBuilder('m')
+      .select(['m.id'])
+      .where('m.id = :mediaId', { mediaId })
+      .andWhere('m.deleted_at IS NULL')
+    if (user) applyVisibility(qb, 'm', user)
+    const found = await qb.getOne()
+    if (!found) throw new NotFoundException('媒体不存在')
+    return found
+  }
+
+  async listComments(mediaId: string, user?: ScopeUser) {
+    await this.assertVisibleMedia(mediaId, user)
+    const rows = await this.commentsRepository
+      .createQueryBuilder('c')
+      .leftJoin(User, 'u', 'u.id = c.user_id')
+      .select('c.id', 'id')
+      .addSelect('c.media_id', 'mediaId')
+      .addSelect('c.user_id', 'userId')
+      .addSelect('c.content', 'content')
+      .addSelect('c.created_at', 'createdAt')
+      .addSelect('u.username', 'username')
+      .addSelect('u.nickname', 'nickname')
+      .addSelect('u.avatar_url', 'avatarUrl')
+      .where('c.media_id = :mediaId', { mediaId })
+      .orderBy('c.created_at', 'ASC')
+      .getRawMany()
+    return rows.map((r) => ({
+      id: r.id,
+      mediaId: r.mediaId,
+      userId: r.userId,
+      content: r.content,
+      createdAt: r.createdAt,
+      author: {
+        id: r.userId,
+        username: r.username || '',
+        nickname: r.nickname || r.username || '家人',
+        avatarUrl: r.avatarUrl || '',
+      },
+    }))
+  }
+
+  async addComment(mediaId: string, user: ScopeUser, rawContent: string) {
+    const content = String(rawContent || '').trim()
+    if (!content) throw new BadRequestException('留言内容不能为空')
+    await this.assertVisibleMedia(mediaId, user)
+
+    const saved = await this.commentsRepository.save(
+      this.commentsRepository.create({
+        mediaId,
+        userId: user.sub,
+        content: content.slice(0, 500),
+      }),
+    )
+    const author = await this.commentsRepository.manager.findOne(User, {
+      where: { id: user.sub },
+      select: { id: true, username: true, nickname: true, avatarUrl: true },
+    })
+    return {
+      id: saved.id,
+      mediaId: saved.mediaId,
+      userId: saved.userId,
+      content: saved.content,
+      createdAt: saved.createdAt,
+      author: {
+        id: user.sub,
+        username: author?.username || '',
+        nickname: author?.nickname || author?.username || '家人',
+        avatarUrl: author?.avatarUrl || '',
+      },
+    }
+  }
+
+  async removeComment(commentId: string, user: ScopeUser) {
+    const comment = await this.commentsRepository.findOne({ where: { id: commentId } })
+    if (!comment) throw new NotFoundException('留言不存在')
+    if (comment.userId !== user.sub && user.role !== 'ADMIN') {
+      throw new ForbiddenException('只能删除自己的留言')
+    }
+    await this.commentsRepository.delete({ id: commentId })
+    return { deleted: true }
   }
 }

@@ -76,6 +76,13 @@ export class MediaController {
     return this.mediaService.getStats(user)
   }
 
+  // 年度回忆报告：必须定义在 @Get(':id') 之前
+  @Get('year-review')
+  getYearReview(@Query('year') year: string, @CurrentUser() user: any) {
+    const parsed = year ? Number(year) : undefined
+    return this.mediaService.getYearReview(parsed, user)
+  }
+
   // 随机照片（首页轮播池）。必须定义在 @Get(':id') 之前，
   // 否则 "random" 会被当成 id 命中通配路由。
   @Get('random')

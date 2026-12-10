@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm'
 import { User } from './src/users/entities/user.entity'
 import { Media } from './src/media/entities/media.entity'
 import { Note } from './src/notes/entities/note.entity'
+import { MediaComment } from './src/notes/entities/media-comment.entity'
 import { Album } from './src/albums/entities/album.entity'
 import { AlbumMedia } from './src/albums/entities/album-media.entity'
 import { Family } from './src/families/entities/family.entity'
@@ -21,7 +22,7 @@ loadEnv()
 export default new DataSource({
   type: 'better-sqlite3',
   database: process.env.DATABASE_PATH || './family_memoir.db',
-  entities: [User, Media, Note, Album, AlbumMedia, Family, FamilyMember, OperationLog],
+  entities: [User, Media, Note, MediaComment, Album, AlbumMedia, Family, FamilyMember, OperationLog],
   migrations: ['dist-db/src/migrations/*.js'],
   synchronize: false,
   logging: false,

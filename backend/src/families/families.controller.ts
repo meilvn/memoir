@@ -1,6 +1,6 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param } from '@nestjs/common'
 import { FamiliesService } from './families.service'
-import { CreateFamilyDto, UpdateFamilyDto, AddMemberDto } from './dto/family.dto'
+import { CreateFamilyDto, UpdateFamilyDto, AddMemberDto, JoinFamilyDto } from './dto/family.dto'
 import { Roles } from '@common/decorators/roles.decorator'
 import { AuditLog } from '@common/decorators/audit-log.decorator'
 import { CurrentUser } from '@common/decorators/current-user.decorator'
@@ -13,6 +13,18 @@ export class FamiliesController {
   @Get('me')
   getMyFamily(@CurrentUser() user: any) {
     return this.familiesService.getMyFamily(user.sub)
+  }
+
+  @Post('me/invite')
+  @AuditLog('family', 'create_invite')
+  createInvite(@CurrentUser() user: any) {
+    return this.familiesService.createInvite(user.sub, user.role)
+  }
+
+  @Post('join')
+  @AuditLog('family', 'join_by_invite')
+  joinByInvite(@Body() dto: JoinFamilyDto, @CurrentUser() user: any) {
+    return this.familiesService.joinByInviteCode(dto.code, user.sub)
   }
 
   @Get()

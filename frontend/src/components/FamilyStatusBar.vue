@@ -6,8 +6,8 @@
       <span class="fs-text">
         你还没有加入家庭组，<strong>目前上传的照片只有你自己能看到</strong>
       </span>
-      <router-link to="/settings" class="fs-action">
-        去设置了解<AppIcon name="chevronRight" :size="12" />
+      <router-link to="/join" class="fs-action">
+        输入邀请码加入<AppIcon name="chevronRight" :size="12" />
       </router-link>
       <button class="fs-close" aria-label="关闭提示" @click="dismiss">
         <AppIcon name="close" :size="13" />

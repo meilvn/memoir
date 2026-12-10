@@ -22,3 +22,9 @@ export class AddMemberDto {
   @IsUUID()
   userId: string
 }
+
+export class JoinFamilyDto {
+  @IsString()
+  @Length(4, 24)
+  code: string
+}

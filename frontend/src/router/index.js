@@ -124,6 +124,29 @@ const routes = [
     },
   },
   {
+    path: '/join',
+    name: 'JoinFamily',
+    component: () => import('@/views/JoinFamilyView.vue'),
+    meta: {
+      title: '加入家庭组',
+      requiresAuth: true,
+      breadcrumb: [{ label: '首页', to: '/' }],
+    },
+  },
+  {
+    path: '/year-review',
+    name: 'YearReview',
+    component: () => import('@/views/YearReviewView.vue'),
+    meta: {
+      title: '年度回忆报告',
+      requiresAuth: true,
+      breadcrumb: [
+        { label: '首页', to: '/' },
+        { label: '回忆洞察', to: '/stats' },
+      ],
+    },
+  },
+  {
     path: '/admin/users',
     name: 'AdminUsers',
     component: () => import('@/views/admin/AdminUsersView.vue'),

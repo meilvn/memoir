@@ -109,11 +109,55 @@
             </span>
           </div>
         </div>
+
+        <!-- 群主 / 管理员可生成或复制家庭邀请码 -->
+        <div v-if="canManageInvite" class="invite-box">
+          <div class="invite-head">
+            <div>
+              <p class="invite-title">邀请新家人加入</p>
+              <p class="invite-desc">生成 8 位邀请码（7 天内有效），家人打开链接或输入即可共享回忆</p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-secondary"
+              :disabled="inviteLoading"
+              @click="generateInvite"
+            >
+              {{ inviteLoading ? '生成中…' : activeInviteCode ? '刷新邀请码' : '生成邀请码' }}
+            </button>
+          </div>
+          <div v-if="activeInviteCode" class="invite-result">
+            <span class="invite-code-pill">{{ activeInviteCode }}</span>
+            <span v-if="inviteExpireText" class="invite-expire">{{ inviteExpireText }}</span>
+            <div class="invite-actions">
+              <button type="button" class="btn btn-ghost btn-sm" @click="copyInviteCode">
+                <AppIcon name="copy" :size="13" />复制邀请码
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" @click="copyInviteLink">
+                <AppIcon name="copy" :size="13" />复制邀请链接
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
       <div v-else-if="!familyLoading" class="settings-card card empty-card">
         <div class="empty-icon"><AppIcon name="home" :size="24" /></div>
         <p class="empty-title">你还没有加入家庭组</p>
-        <p class="empty-desc">加入家庭组后，可以和家人共享照片、故事和相册；加入需要由管理员在后台邀请。</p>
+        <p class="empty-desc">输入家人发给你的 8 位邀请码，即可与家人共享照片、故事和相册。</p>
+        <form class="inline-join-form" @submit.prevent="joinFamilyInline">
+          <input
+            v-model="joinCode"
+            type="text"
+            maxlength="16"
+            class="join-code-input"
+            placeholder="输入 8 位邀请码"
+            autocomplete="off"
+            @input="joinCode = joinCode.toUpperCase().replace(/\s+/g, '')"
+          />
+          <button type="submit" class="btn btn-primary" :disabled="!joinCode.trim() || joiningFamily">
+            {{ joiningFamily ? '加入中…' : '加入家庭组' }}
+          </button>
+        </form>
       </div>
     </section>
 
@@ -378,6 +422,79 @@ async function handleChangePassword({ currentPassword, newPassword }) {
 const myFamily = ref(null)
 const familyLoading = ref(false)
 const familySigned = ref(0)
+const inviteLoading = ref(false)
+const inviteData = ref(null)
+const joinCode = ref('')
+const joiningFamily = ref(false)
+
+const canManageInvite = computed(() => {
+  if (!myFamily.value?.family) return false
+  if (authStore.user?.role === 'ADMIN') return true
+  const me = (myFamily.value.members || []).find((m) => m.userId === authStore.user?.id)
+  return me?.role === 'OWNER'
+})
+
+const activeInviteCode = computed(() => {
+  if (inviteData.value?.inviteCode) return inviteData.value.inviteCode
+  const f = myFamily.value?.family
+  if (f?.inviteCode && f?.inviteExpiresAt && new Date(f.inviteExpiresAt).getTime() > Date.now()) {
+    return f.inviteCode
+  }
+  return ''
+})
+
+const inviteExpireText = computed(() => {
+  const exp = inviteData.value?.inviteExpiresAt || myFamily.value?.family?.inviteExpiresAt
+  if (!exp) return ''
+  const d = new Date(exp)
+  if (Number.isNaN(d.getTime()) || d.getTime() <= Date.now()) return ''
+  return `有效期至 ${d.getMonth() + 1}月${d.getDate()}日`
+})
+
+async function generateInvite() {
+  if (inviteLoading.value) return
+  inviteLoading.value = true
+  try {
+    inviteData.value = await familiesApi.createInvite()
+    toast.success('已生成新的家庭邀请码')
+  } catch (err) {
+    toast.error(err?.message || '生成邀请码失败')
+  } finally {
+    inviteLoading.value = false
+  }
+}
+
+function copyInviteCode() {
+  if (!activeInviteCode.value) return
+  navigator.clipboard.writeText(activeInviteCode.value)
+    .then(() => toast.success('邀请码已复制'))
+    .catch(() => toast.error('复制失败，请手动复制'))
+}
+
+function copyInviteLink() {
+  if (!activeInviteCode.value) return
+  const link = `${window.location.origin}/join?code=${encodeURIComponent(activeInviteCode.value)}`
+  navigator.clipboard.writeText(link)
+    .then(() => toast.success('邀请链接已复制，发给家人即可加入'))
+    .catch(() => toast.error('复制失败，请手动复制'))
+}
+
+async function joinFamilyInline() {
+  const code = joinCode.value.trim().toUpperCase()
+  if (!code || joiningFamily.value) return
+  joiningFamily.value = true
+  try {
+    const res = await familiesApi.joinByCode(code)
+    joinCode.value = ''
+    await authStore.fetchMe().catch(() => {})
+    await loadMyFamily()
+    toast.success(`欢迎加入「${res?.familyName || '家庭组'}」！`)
+  } catch (err) {
+    toast.error(err?.message || '邀请码无效或已过期')
+  } finally {
+    joiningFamily.value = false
+  }
+}
 
 function memberName(m) {
   return m.nickname || m.username || '用户'
@@ -852,6 +969,94 @@ function handleLogout() {
   font-size: $text-sm;
   color: var(--text-muted);
   line-height: 1.7;
+}
+
+.invite-box {
+  padding: $space-4 $space-5;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--primary) 4%, var(--bg-card));
+}
+
+.invite-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-3;
+  flex-wrap: wrap;
+}
+
+.invite-title {
+  font-size: $text-sm;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.invite-desc {
+  font-size: $text-xs;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.invite-result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $space-3;
+  margin-top: $space-3;
+  padding: $space-3;
+  border-radius: $radius-md;
+  background: var(--bg-card);
+  border: 1px dashed var(--border);
+}
+
+.invite-code-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: $text-lg;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--primary);
+}
+
+.invite-expire {
+  font-size: $text-xs;
+  color: var(--text-muted);
+  margin-right: auto;
+}
+
+.invite-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-sm {
+  padding: 5px 10px;
+  font-size: $text-xs;
+}
+
+.inline-join-form {
+  display: flex;
+  justify-content: center;
+  gap: $space-2;
+  margin-top: $space-4;
+  flex-wrap: wrap;
+}
+
+.join-code-input {
+  width: 200px;
+  padding: 8px 12px;
+  border-radius: $radius-md;
+  border: 1px solid var(--border);
+  background: var(--bg-light);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.12em;
+  text-align: center;
+  font-size: $text-sm;
+
+  &:focus {
+    outline: none;
+    border-color: var(--primary);
+  }
 }
 
 .theme-switch {

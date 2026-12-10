@@ -1,9 +1,19 @@
 <template>
   <div class="stats-page">
     <header class="page-head">
-      <p class="eyebrow">Insights</p>
-      <h1 class="page-title serif">回忆洞察</h1>
-      <p class="page-sub">用数字回望这些年的点点滴滴</p>
+      <div class="head-row">
+        <div>
+          <p class="eyebrow">Insights</p>
+          <h1 class="page-title serif">回忆洞察</h1>
+          <p class="page-sub">用数字回望这些年的点点滴滴</p>
+        </div>
+        <div class="head-actions">
+          <router-link to="/year-review" class="btn btn-primary review-cta">
+            <AppIcon name="sparkle" :size="15" />
+            <span>年度回忆报告</span>
+          </router-link>
+        </div>
+      </div>
     </header>
 
     <div v-if="loading" class="stats-loading">
@@ -292,6 +302,25 @@ function goGalleryFilter(params) {
   margin-bottom: $space-6;
   padding: $space-1 0 $space-5;
   border-bottom: 1px solid var(--border);
+}
+
+.head-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: $space-4;
+  flex-wrap: wrap;
+}
+
+.head-actions {
+  display: flex;
+  gap: $space-2;
+}
+
+.review-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .eyebrow {

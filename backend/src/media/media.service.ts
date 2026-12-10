@@ -837,4 +837,145 @@ export class MediaService {
     const filename = `memoir-${albumName ? 'album-' : ''}${dateTag}.zip`
     return { filename, buffer: buildZipBuffer(entries), count: medias.length }
   }
+
+  /** 年度回忆报告聚合：按年份生成画报统计、高频标签、精选故事与九宫格高光 */
+  async getYearReview(requestedYear?: number, user?: ScopeUser) {
+    const yearsQb = this.mediaRepository
+      .createQueryBuilder('m')
+      .select('DISTINCT m.year', 'year')
+      .where('m.deleted_at IS NULL')
+      .orderBy('m.year', 'DESC')
+    if (user) applyVisibility(yearsQb, 'm', user)
+    const yearRows = await yearsQb.getRawMany()
+    const availableYears = yearRows
+      .map((r) => Number(r.year))
+      .filter((y) => Number.isFinite(y) && y > 0)
+
+    const targetYear =
+      requestedYear && Number.isFinite(requestedYear) && requestedYear > 1900
+        ? requestedYear
+        : availableYears[0] || new Date().getFullYear()
+
+    const mediaQb = this.mediaRepository
+      .createQueryBuilder('m')
+      .where('m.deleted_at IS NULL')
+      .andWhere('m.year = :year', { year: targetYear })
+      .orderBy('m.is_favorite', 'DESC')
+      .addOrderBy('m.taken_at', 'DESC')
+    if (user) applyVisibility(mediaQb, 'm', user)
+    const medias = await mediaQb.getMany()
+
+    const photos = medias.filter((m) => m.mediaType === 'PHOTO').length
+    const videos = medias.filter((m) => m.mediaType === 'VIDEO').length
+    const favorites = medias.filter((m) => m.isFavorite).length
+    const totalBytes = medias.reduce((sum, m) => sum + (Number(m.fileSize) || 0), 0)
+
+    const monthMap = new Map<number, number>()
+    const daySet = new Set<string>()
+    const tagMap = new Map<string, number>()
+    const sceneMap = new Map<string, number>()
+    const placeMap = new Map<string, number>()
+
+    for (const m of medias) {
+      if (m.month >= 1 && m.month <= 12) {
+        monthMap.set(m.month, (monthMap.get(m.month) || 0) + 1)
+      }
+      if (m.year && m.month && m.day) {
+        daySet.add(`${m.year}-${m.month}-${m.day}`)
+      }
+      for (const t of m.aiTags || []) {
+        const clean = String(t).trim()
+        if (clean) tagMap.set(clean, (tagMap.get(clean) || 0) + 1)
+      }
+      if (m.sceneCategory) {
+        sceneMap.set(m.sceneCategory, (sceneMap.get(m.sceneCategory) || 0) + 1)
+      }
+      const place = m.location?.city || m.location?.country
+      if (place) {
+        placeMap.set(place, (placeMap.get(place) || 0) + 1)
+      }
+    }
+
+    const monthlyCounts = Array.from({ length: 12 }, (_, i) => ({
+      month: i + 1,
+      count: monthMap.get(i + 1) || 0,
+    }))
+    let busiestMonth: { month: number; count: number } | null = null
+    for (const item of monthlyCounts) {
+      if (item.count > 0 && (!busiestMonth || item.count > busiestMonth.count)) {
+        busiestMonth = item
+      }
+    }
+
+    const topAiTags = [...tagMap.entries()]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+      .slice(0, 8)
+
+    const topScenes = [...sceneMap.entries()]
+      .map(([scene, count]) => ({ scene, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5)
+
+    const topPlaces = [...placeMap.entries()]
+      .map(([place, count]) => ({ place, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6)
+
+    const mediaMap = new Map(medias.map((m) => [m.id, m]))
+    let stories: Array<{
+      id: string
+      mediaId: string
+      content: string
+      mood: string | null
+      tags: string[]
+      createdAt: Date
+      media: Media
+    }> = []
+
+    if (medias.length) {
+      const notes = await this.mediaRepository.manager.find(Note, {
+        where: { mediaId: In(medias.map((m) => m.id)) },
+        order: { createdAt: 'DESC' },
+      })
+      stories = notes
+        .filter((n) => n.content && n.content.trim().length > 0 && mediaMap.has(n.mediaId))
+        .slice(0, 6)
+        .map((n) => ({
+          id: n.id,
+          mediaId: n.mediaId,
+          content: n.content,
+          mood: n.mood || null,
+          tags: n.tags || [],
+          createdAt: n.createdAt,
+          media: mediaMap.get(n.mediaId)!,
+        }))
+    }
+
+    // 九宫格精选：优先收藏照片，再按时间倒序补齐至最多 9 张
+    const imageMedias = medias.filter((m) => m.mediaType === 'PHOTO')
+    const pool = imageMedias.length >= 9 ? imageMedias : medias
+    const highlights = pool.slice(0, 9)
+
+    return {
+      year: targetYear,
+      availableYears,
+      summary: {
+        total: medias.length,
+        photos,
+        videos,
+        favorites,
+        activeDays: daySet.size,
+        storyCount: stories.length,
+        totalBytes,
+      },
+      busiestMonth,
+      monthlyCounts,
+      topAiTags,
+      topScenes,
+      topPlaces,
+      stories,
+      highlights,
+    }
+  }
 }

@@ -3,10 +3,12 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository, DataSource } from 'typeorm'
+import { randomBytes } from 'crypto'
 import { Family } from './entities/family.entity'
 import { FamilyMember, FamilyRole } from './entities/family-member.entity'
 import { User } from '@users/entities/user.entity'
@@ -82,6 +84,69 @@ export class FamiliesService {
 
     const members = await this.listMembers(familyId)
     return { family, members }
+  }
+
+  /** 生成/刷新当前家庭组邀请码（7 天有效，群主或管理员可操作） */
+  async createInvite(userId: string, userRole?: string) {
+    const user = await this.users.findOne({
+      where: { id: userId },
+      select: { id: true, currentFamilyId: true },
+    })
+    if (!user?.currentFamilyId) {
+      throw new BadRequestException('你还没有加入任何家庭组')
+    }
+    const family = await this.findOne(user.currentFamilyId)
+    if (family.ownerId !== userId && userRole !== 'ADMIN') {
+      throw new ForbiddenException('只有家庭组创建者或管理员可生成邀请码')
+    }
+
+    // 易读字符集：去掉易混淆的 0/O/1/I
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    const bytes = randomBytes(8)
+    let code = ''
+    for (let i = 0; i < 8; i++) code += alphabet[bytes[i] % alphabet.length]
+
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+    await this.families.update(
+      { id: family.id },
+      { inviteCode: code, inviteExpiresAt: expiresAt },
+    )
+    this.logger.log(`家庭组 ${family.name} 生成邀请码，有效期至 ${expiresAt.toISOString()}`)
+    return { familyId: family.id, familyName: family.name, inviteCode: code, inviteExpiresAt: expiresAt }
+  }
+
+  /** 凭邀请码一键加入家庭组（不踢下线，AuthGuard 实时查库即刻生效） */
+  async joinByInviteCode(rawCode: string, userId: string) {
+    const code = String(rawCode || '').trim().toUpperCase()
+    if (!code) throw new BadRequestException('请输入邀请码')
+
+    const family = await this.families.findOne({ where: { inviteCode: code } })
+    if (!family || !family.inviteExpiresAt || new Date(family.inviteExpiresAt).getTime() < Date.now()) {
+      throw new BadRequestException('邀请码无效或已过期，请向家人重新获取')
+    }
+
+    const user = await this.users.findOne({
+      where: { id: userId },
+      select: { id: true, currentFamilyId: true },
+    })
+    if (!user) throw new NotFoundException('用户不存在')
+    if (user.currentFamilyId === family.id) {
+      return { familyId: family.id, familyName: family.name, alreadyMember: true }
+    }
+    if (user.currentFamilyId) {
+      throw new ConflictException('你已经加入了其他家庭组，请先联系管理员退出原组')
+    }
+
+    await this.dataSource.transaction(async (tx) => {
+      await tx.delete(FamilyMember, { familyId: family.id, userId })
+      await tx.save(
+        tx.create(FamilyMember, { familyId: family.id, userId, role: FamilyRole.MEMBER }),
+      )
+      await tx.update(User, { id: userId }, { currentFamilyId: family.id })
+    })
+
+    this.logger.log(`用户 ${userId} 通过邀请码加入家庭组 ${family.name}`)
+    return { familyId: family.id, familyName: family.name, joined: true }
   }
 
   async create(dto: CreateFamilyDto, currentUserId: string) {

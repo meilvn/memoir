@@ -100,6 +100,10 @@
                 <AppIcon name="sliders" :size="15" />
                 <span>个人设置</span>
               </router-link>
+              <router-link to="/year-review" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
+                <AppIcon name="sparkle" :size="15" />
+                <span>年度回忆报告</span>
+              </router-link>
               <router-link to="/trash" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
                 <AppIcon name="trash" :size="15" />
                 <span>回收站</span>

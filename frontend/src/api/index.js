@@ -109,6 +109,8 @@ export const familiesApi = {
   getOne: (id) => api.get(`/families/${id}`),
   getMembers: (id) => api.get(`/families/${id}/members`),
   getMyFamily: () => api.get('/families/me'),
+  createInvite: () => api.post('/families/me/invite'),
+  joinByCode: (code) => api.post('/families/join', { code }),
   create: (data) => api.post('/families', data),
   update: (id, data) => api.patch(`/families/${id}`, data),
   addMember: (id, userId) => api.post(`/families/${id}/members`, { userId }),
@@ -142,6 +144,7 @@ export const mediaApi = {
   getOnThisDay: () => api.get('/media/on-this-day'),
   getTimeline: () => api.get('/media/timeline'),
   getStats: () => api.get('/media/stats'),
+  getYearReview: (year) => api.get('/media/year-review', { params: year ? { year } : undefined }),
   getMonths: (year) => api.get(`/media/months?year=${year}`),
   getDays: (year, month) => api.get(`/media/days?year=${year}&month=${month}`),
   remove: (id) => api.delete(`/media/${id}`),
@@ -170,6 +173,10 @@ export const notesApi = {
   findMy: () => api.get('/notes/my'),
   getTags: () => api.get('/notes/tags'),
   remove: (id) => api.delete(`/notes/${id}`),
+  // 家人故事接龙 / 补充记忆
+  getComments: (mediaId) => api.get(`/notes/${mediaId}/comments`),
+  addComment: (mediaId, content) => api.post(`/notes/${mediaId}/comments`, { content }),
+  removeComment: (commentId) => api.delete(`/notes/comments/${commentId}`),
 }
 
 export const usersApi = {
