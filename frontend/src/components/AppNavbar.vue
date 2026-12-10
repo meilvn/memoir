@@ -243,10 +243,10 @@ function handleLogout() {
   font-size: $text-sm;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color $transition-fast, color $transition-fast, box-shadow $transition-fast;
+  transition: background-color 0.12s $ease-out, color 0.12s $ease-out, box-shadow 0.12s $ease-out;
 
   .more-chev {
-    transition: transform $transition-fast;
+    transition: transform 0.12s $ease-out;
   }
 
   &:hover {

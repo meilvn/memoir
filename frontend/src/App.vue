@@ -202,26 +202,30 @@ html {
 .Vue-Toastification__toast::after {
   content: '• •';
   position: absolute;
-  left: 15px;
-  top: 59%;
+  left: 10px;
+  top: 50%;
+  width: 26px;
+  transform: translateY(1px);
+  text-align: center;
+  text-indent: 3px;
+  line-height: 1;
   font-size: 9px;
   letter-spacing: 3px;
   color: #2d1a12;
+  pointer-events: none;
 }
 .Vue-Toastification__toast--success::after {
   content: '⌣';
-  font-size: 14px;
+  font-size: 13px;
   letter-spacing: 0;
-  left: 50%;
-  margin-left: -13px;
-  top: 61%;
+  text-indent: 0;
+  transform: translateY(0);
 }
 .Vue-Toastification__toast--error::after {
   content: '⌢';
-  font-size: 14px;
+  font-size: 13px;
   letter-spacing: 0;
-  left: 50%;
-  margin-left: -13px;
-  top: 53%;
+  text-indent: 0;
+  transform: translateY(2px);
 }
 </style>

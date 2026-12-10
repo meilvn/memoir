@@ -116,8 +116,9 @@
       </div>
       <p v-if="keyword">没有找到与「{{ keyword }}」相关的回忆，换个词试试</p>
       <p v-else-if="filterFav">还没有收藏任何回忆，点心形标记珍藏喜欢的瞬间</p>
+      <p v-else-if="hasActiveFilters">当前筛选条件下没有找到回忆</p>
       <p v-else>画廊还没有照片呢</p>
-      <button v-if="keyword || filterFav || filterMonth || aiFilterActive" class="btn btn-secondary" @click="resetFilters">查看全部回忆</button>
+      <button v-if="hasActiveFilters" class="btn btn-secondary" @click="resetFilters">查看全部回忆</button>
       <label v-else class="btn btn-primary">
         <AppIcon name="upload" :size="15" />
         上传第一张照片
@@ -170,7 +171,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
 import { mediaApi, notesApi, albumsApi } from '@/api'
 import { useToast } from 'vue-toastification'
@@ -186,6 +187,7 @@ import MediaCard from './gallery/MediaCard.vue'
 const mediaStore = useMediaStore()
 const toast = useToast()
 const route = useRoute()
+const router = useRouter()
 
 const items = ref([])
 const loading = ref(false)
@@ -234,7 +236,16 @@ const aiFilterLabel = computed(() => {
 })
 
 const hasActiveFilters = computed(() => {
-  return !!(keyword.value || filterType.value || filterFav.value || activeTag.value || filterMonth.value || dateRange.value.start || aiFilterActive.value)
+  return !!(
+    keyword.value
+    || filterType.value
+    || filterFav.value
+    || activeTag.value
+    || filterMonth.value
+    || dateRange.value.start
+    || dateRange.value.end
+    || aiFilterActive.value
+  )
 })
 
 // ===== 卡片 3D 倾斜（全局事件委托，作用于 .media-card）=====
@@ -415,16 +426,47 @@ watch(sortedItems, (newItems, oldItems) => {
   }
 })
 
+let syncingQuery = false
+let skipNextQueryWatch = false
+
+function readQueryStr(val) {
+  return typeof val === 'string' ? val.trim() : ''
+}
+
+// 统一消费来自小陶助手与洞察页的 URL 筛选参数
+async function applyRouteQuery(q = {}) {
+  syncingQuery = true
+  try {
+    const qKeyword = readQueryStr(q.keyword)
+    const qType = readQueryStr(q.mediaType).toUpperCase()
+    const qFav = readQueryStr(q.favorite)
+    const qTag = readQueryStr(q.tag)
+    const qStart = readQueryStr(q.startDate)
+    const qEnd = readQueryStr(q.endDate)
+    const qMonth = Number(q.month)
+    const qAiTag = readQueryStr(q.aiTag)
+    const qScene = readQueryStr(q.sceneCategory)
+    const qTone = readQueryStr(q.emotionalTone)
+
+    keyword.value = qKeyword
+    filterType.value = qType === 'PHOTO' || qType === 'VIDEO' ? qType : ''
+    filterFav.value = qFav === 'true' || qFav === '1'
+    activeTag.value = qTag
+    dateRange.value = { start: qStart, end: qEnd }
+    if (qStart || qEnd) showDateFilter.value = true
+    filterMonth.value = qMonth >= 1 && qMonth <= 12 ? qMonth : ''
+    aiTag.value = qAiTag
+    sceneCategory.value = qScene
+    emotionalTone.value = qTone
+    await nextTick()
+  } finally {
+    syncingQuery = false
+  }
+}
+
 onMounted(async () => {
-  const qMonth = Number(route.query.month)
-  if (qMonth >= 1 && qMonth <= 12) filterMonth.value = qMonth
-  const qAiTag = route.query.aiTag
-  const qScene = route.query.sceneCategory
-  const qTone = route.query.emotionalTone
-  if (typeof qAiTag === 'string' && qAiTag.trim()) aiTag.value = qAiTag.trim()
-  if (typeof qScene === 'string' && qScene.trim()) sceneCategory.value = qScene.trim()
-  if (typeof qTone === 'string' && qTone.trim()) emotionalTone.value = qTone.trim()
-  await loadMedia()
+  await applyRouteQuery(route.query)
+  await loadMedia(true)
   loadTags()
   columnCount.value = resolveColumnCount()
   window.addEventListener('resize', onResize)
@@ -434,6 +476,19 @@ onMounted(async () => {
     setupGlobalMouseTracking()
   }, 100)
 })
+
+// 已停留在画廊页时，再次通过小陶跳转带参画廊链接也能立即生效
+watch(
+  () => route.query,
+  async (q) => {
+    if (skipNextQueryWatch) {
+      skipNextQueryWatch = false
+      return
+    }
+    await applyRouteQuery(q)
+    await loadMedia(true)
+  },
+)
 
 onBeforeUnmount(() => {
   if (debounceTimer) clearTimeout(debounceTimer)
@@ -445,6 +500,7 @@ onBeforeUnmount(() => {
 })
 
 watch([filterType, filterFav, activeTag, sortBy], async () => {
+  if (syncingQuery) return
   await loadMedia(true)
 })
 
@@ -509,7 +565,8 @@ function clearAiFilter() {
   loadMedia()
 }
 
-function resetFilters() {
+async function resetFilters() {
+  syncingQuery = true
   keyword.value = ''
   filterType.value = ''
   filterFav.value = false
@@ -519,7 +576,14 @@ function resetFilters() {
   sceneCategory.value = ''
   emotionalTone.value = ''
   dateRange.value = { start: '', end: '' }
-  loadMedia()
+  showDateFilter.value = false
+  await nextTick()
+  syncingQuery = false
+  if (Object.keys(route.query).length) {
+    skipNextQueryWatch = true
+    router.replace({ path: '/gallery' })
+  }
+  await loadMedia(true)
 }
 
 async function loadMedia(reset = true) {
@@ -539,10 +603,8 @@ async function loadMedia(reset = true) {
       page: currentPage.value,
       limit: 100,
     }
-    if (dateRange.value.start) {
-      params.startDate = dateRange.value.start
-      params.endDate = dateRange.value.end || undefined
-    }
+    if (dateRange.value.start) params.startDate = dateRange.value.start
+    if (dateRange.value.end) params.endDate = dateRange.value.end
     const data = await mediaApi.findAll(params)
     if (reset) {
       items.value = data.items
@@ -550,6 +612,8 @@ async function loadMedia(reset = true) {
       const exist = new Set(items.value.map((m) => m.id))
       items.value = [...items.value, ...data.items.filter((m) => !exist.has(m.id))]
     }
+    // 同步当前画廊列表到 store，供媒体详情页左右切换与键盘翻页复用
+    mediaStore.items = items.value
     total.value = data.total
     hasMore.value = items.value.length < total.value
     // 签名 URL 改为 5 分钟短票，批量预热后再渲染，避免逐张请求

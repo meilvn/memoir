@@ -622,7 +622,7 @@ function handleLogout() {
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: background $transition-fast;
+  transition: background 0.12s $ease-out;
 
   &:hover {
     background: var(--primary-soft);
@@ -648,7 +648,7 @@ function handleLogout() {
   border: 1px solid var(--border-strong);
   border-radius: 10px;
   outline: none;
-  transition: border-color $transition-fast, box-shadow $transition-fast;
+  transition: border-color 0.12s $ease-out, box-shadow 0.12s $ease-out;
 
   &:focus {
     border-color: var(--primary);

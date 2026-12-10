@@ -328,7 +328,7 @@ function toEndOfDay(d) {
 
 .log-row {
   cursor: pointer;
-  transition: background $transition-fast;
+  transition: background 0.12s $ease-out;
 
   &:hover {
     background: var(--bg-light);

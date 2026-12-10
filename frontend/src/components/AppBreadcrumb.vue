@@ -51,7 +51,7 @@ const items = computed(() => {
   text-decoration: none;
   padding: 2px 4px;
   border-radius: $radius-sm;
-  transition: color $transition-fast, background $transition-fast;
+  transition: color 0.12s $ease-out, background 0.12s $ease-out;
 
   &:hover {
     color: var(--primary);

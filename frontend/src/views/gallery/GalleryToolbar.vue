@@ -18,19 +18,52 @@
           <AppIcon name="close" :size="13" />
         </button>
       </div>
-      <div class="filter-group">
-        <AppIcon name="filter" :size="15" class="filter-icon" />
-        <select v-model="filterType" class="filter-select">
-          <option value="">全部类型</option>
-          <option value="PHOTO">照片</option>
-          <option value="VIDEO">视频</option>
-        </select>
+      <!-- 类型分段切换：1 次点击直达，避免原生 select 跨端箭头像差 -->
+      <div class="type-segment" role="radiogroup" aria-label="按类型筛选">
+        <button
+          v-for="opt in typeOptions"
+          :key="opt.value"
+          type="button"
+          class="seg-btn"
+          :class="{ active: filterType === opt.value }"
+          role="radio"
+          :aria-checked="filterType === opt.value"
+          @click="filterType = opt.value"
+        >
+          {{ opt.label }}
+        </button>
       </div>
-      <select v-model="sortBy" class="filter-select sort-select">
-        <option value="newest">最新优先</option>
-        <option value="oldest">最早优先</option>
-        <option value="name">按文件名</option>
-      </select>
+      <!-- 排序自定义下拉：统一暖纸质感，无双箭头 -->
+      <div ref="sortWrapRef" class="sort-dropdown">
+        <button
+          type="button"
+          class="sort-trigger"
+          :class="{ open: sortOpen }"
+          aria-haspopup="listbox"
+          :aria-expanded="sortOpen"
+          @click="sortOpen = !sortOpen"
+        >
+          <span>{{ activeSortLabel }}</span>
+          <AppIcon name="chevronDown" :size="13" class="sort-chev" />
+        </button>
+        <transition name="fade">
+          <div v-if="sortOpen" class="sort-menu" role="listbox" aria-label="排序方式">
+            <button
+              v-for="opt in sortOptions"
+              :key="opt.value"
+              type="button"
+              class="sort-option"
+              :class="{ active: sortBy === opt.value }"
+              role="option"
+              :aria-selected="sortBy === opt.value"
+              @click="pickSort(opt.value)"
+            >
+              <span>{{ opt.label }}</span>
+              <AppIcon v-if="sortBy === opt.value" name="check" :size="13" />
+            </button>
+          </div>
+        </transition>
+      </div>
       <button
         class="fav-filter"
         :class="{ active: filterFav }"
@@ -56,15 +89,6 @@
       >
         <AppIcon name="check" :size="15" />
       </button>
-      <router-link to="/upload" class="upload-trigger" title="上传页">
-        <AppIcon name="upload" :size="16" />
-        <span>上传页</span>
-      </router-link>
-      <label class="upload-btn btn btn-primary">
-        <AppIcon name="upload" :size="15" />
-        上传
-        <input type="file" accept="image/*,video/*" multiple @change="onUpload" hidden />
-      </label>
       <button
         class="view-toggle"
         :class="{ active: showDateFilter }"
@@ -73,6 +97,19 @@
       >
         <AppIcon name="calendar" :size="15" />
       </button>
+      <!-- 合并快速上传与批量上传页为单一分段主按钮，避免双主按钮冲突 -->
+      <div class="upload-split">
+        <label class="upload-main" title="快速选择照片或视频上传">
+          <AppIcon name="upload" :size="15" />
+          <span>上传</span>
+          <input type="file" accept="image/*,video/*" multiple @change="onUpload" hidden />
+        </label>
+        <span class="upload-divider" aria-hidden="true" />
+        <router-link to="/upload" class="upload-batch" title="进入拖拽与批量上传页" aria-label="进入拖拽与批量上传页">
+          <span>批量</span>
+          <AppIcon name="chevronRight" :size="12" />
+        </router-link>
+      </div>
     </div>
 
     <!-- 日期筛选器 -->
@@ -100,7 +137,7 @@
         <span class="pill" v-if="filterType">类型: {{ filterType === 'PHOTO' ? '照片' : '视频' }}</span>
         <span class="pill" v-if="filterFav">仅收藏</span>
         <span class="pill" v-if="activeTag">标签: {{ activeTag }}</span>
-        <span class="pill" v-if="dateRange.start">日期: {{ dateRange.start }} ~ {{ dateRange.end || '今' }}</span>
+        <span class="pill" v-if="dateRange.start || dateRange.end">日期: {{ dateRange.start || '早' }} ~ {{ dateRange.end || '今' }}</span>
         <button class="pill-clear" @click="emit('reset')">清除全部</button>
       </div>
     </transition>
@@ -108,6 +145,7 @@
 </template>
 
 <script setup>
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 
 const keyword = defineModel('keyword')
@@ -128,6 +166,50 @@ const emit = defineEmits([
   'search-input', 'clear-keyword', 'toggle-batch', 'upload',
   'date-change', 'clear-date', 'reset',
 ])
+
+const typeOptions = [
+  { value: '', label: '全部' },
+  { value: 'PHOTO', label: '照片' },
+  { value: 'VIDEO', label: '视频' },
+]
+
+const sortOptions = [
+  { value: 'newest', label: '最新优先' },
+  { value: 'oldest', label: '最早优先' },
+  { value: 'name', label: '按文件名' },
+]
+
+const sortOpen = ref(false)
+const sortWrapRef = ref(null)
+
+const activeSortLabel = computed(
+  () => sortOptions.find((o) => o.value === sortBy.value)?.label || '最新优先',
+)
+
+function pickSort(val) {
+  sortBy.value = val
+  sortOpen.value = false
+}
+
+function onDocClick(e) {
+  if (sortOpen.value && sortWrapRef.value && !sortWrapRef.value.contains(e.target)) {
+    sortOpen.value = false
+  }
+}
+
+function onDocKeydown(e) {
+  if (e.key === 'Escape' && sortOpen.value) sortOpen.value = false
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocClick)
+  window.addEventListener('keydown', onDocKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocClick)
+  window.removeEventListener('keydown', onDocKeydown)
+})
 
 function onUpload(e) {
   emit('upload', e)
@@ -168,30 +250,60 @@ function onDateChange() {
 
 .gallery-controls {
   display: flex;
-  gap: $space-3;
+  gap: $space-2;
   align-items: center;
   flex-wrap: wrap;
 }
 
-.upload-trigger {
+.upload-split {
+  display: inline-flex;
+  align-items: stretch;
+  height: 38px;
+  border-radius: $radius-full;
+  background: var(--primary-dark);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(var(--primary-rgb), 0.25);
+  overflow: hidden;
+  transition: box-shadow 0.2s $ease-out, transform 0.15s $ease-out;
+
+  &:hover {
+    box-shadow: 0 4px 12px rgba(var(--primary-rgb), 0.34);
+    transform: translateY(-1px);
+  }
+}
+
+.upload-main,
+.upload-batch {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 9px 16px;
-  border-radius: $radius-full;
-  background: var(--primary);
+  gap: 5px;
   color: #fff;
   font-size: $text-sm;
   font-weight: 500;
+  cursor: pointer;
   text-decoration: none;
-  transition: $transition;
-  box-shadow: 0 2px 8px rgba(var(--primary-rgb), 0.25);
+  transition: background-color 0.12s $ease-out;
 
   &:hover {
-    background: var(--primary-dark);
-    box-shadow: 0 4px 12px rgba(var(--primary-rgb), 0.35);
-    transform: translateY(-1px);
+    background: rgba(255, 255, 255, 0.12);
   }
+}
+
+.upload-main {
+  padding: 0 12px 0 15px;
+}
+
+.upload-batch {
+  padding: 0 12px 0 10px;
+  font-size: $text-xs;
+  opacity: 0.94;
+}
+
+.upload-divider {
+  width: 1px;
+  margin: 8px 0;
+  background: rgba(255, 255, 255, 0.26);
+  flex-shrink: 0;
 }
 
 /* ===== 搜索框 ===== */
@@ -209,15 +321,16 @@ function onDateChange() {
 }
 
 .search-input {
-  width: 220px;
-  padding: 9px 34px 9px 36px;
+  width: 196px;
+  height: 38px;
+  padding: 0 34px 0 36px;
   border: 1px solid var(--border);
   border-radius: $radius-full;
   background: var(--bg-card);
   color: var(--text-primary);
   font-size: $text-sm;
   font-family: inherit;
-  transition: $transition-fast;
+  transition: width 0.2s $ease-out, border-color 0.12s $ease-out;
   appearance: none;
 
   &::placeholder {
@@ -231,7 +344,7 @@ function onDateChange() {
   &:focus {
     outline: none;
     border-color: var(--primary);
-    width: 260px;
+    width: 236px;
   }
 
   /* 去掉浏览器原生 search 的清除按钮（用我们自己的） */
@@ -261,22 +374,51 @@ function onDateChange() {
   }
 }
 
-.filter-group {
-  position: relative;
-  display: flex;
+/* ===== 类型分段胶囊 ===== */
+.type-segment {
+  display: inline-flex;
   align-items: center;
+  height: 38px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: $radius-full;
+  background: var(--bg-card);
 }
 
-.filter-icon {
-  position: absolute;
-  left: 14px;
-  color: var(--text-muted);
-  pointer-events: none;
+.seg-btn {
+  height: 30px;
+  padding: 0 11px;
+  border: none;
+  border-radius: $radius-full;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: $text-xs;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s $ease-out, color 0.12s $ease-out;
+
+  &:hover {
+    color: var(--text-primary);
+  }
+
+  &.active {
+    background: $primary-soft;
+    color: var(--primary-text);
+    font-weight: 600;
+  }
 }
 
-.filter-select {
-  appearance: none;
-  padding: 9px $space-4 9px 36px;
+/* ===== 排序下拉 ===== */
+.sort-dropdown {
+  position: relative;
+}
+
+.sort-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 12px 0 14px;
   border: 1px solid var(--border);
   border-radius: $radius-full;
   background: var(--bg-card);
@@ -284,29 +426,74 @@ function onDateChange() {
   font-size: $text-sm;
   font-family: inherit;
   cursor: pointer;
-  transition: $transition-fast;
+  transition: border-color 0.12s $ease-out, background-color 0.12s $ease-out;
 
-  &:hover {
-    border-color: var(--border-strong);
+  &:hover,
+  &.open {
+    border-color: var(--primary);
   }
 
-  &:focus {
-    outline: none;
-    border-color: var(--primary);
+  .sort-chev {
+    color: var(--text-muted);
+    transition: transform 0.15s $ease-out;
+  }
+
+  &.open .sort-chev {
+    transform: rotate(180deg);
+    color: var(--primary);
   }
 }
 
-.sort-select {
-  padding-left: $space-3;
-  appearance: auto;
+.sort-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 132px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: $radius-md;
+  background: var(--bg-card);
+  box-shadow: $shadow-md;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sort-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: $radius-sm;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: $text-sm;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s $ease-out, color 0.12s $ease-out;
+
+  &:hover {
+    background: var(--bg-light);
+    color: var(--text-primary);
+  }
+
+  &.active {
+    background: $primary-soft;
+    color: var(--primary-text);
+    font-weight: 500;
+  }
 }
 
 /* 只看收藏筛选 */
 .fav-filter {
-  display:inline-flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 9px $space-4;
+  height: 38px;
+  padding: 0 $space-4;
   border: 1px solid var(--border);
   border-radius: $radius-full;
   background: var(--bg-card);
@@ -506,13 +693,21 @@ function onDateChange() {
     }
   }
 
-  .filter-select,
-  .sort-select {
+  .type-segment {
     flex: 1;
-    min-width: 0;
+    justify-content: space-between;
   }
 
-  .upload-trigger span {
+  .seg-btn {
+    flex: 1;
+    padding: 0 8px;
+  }
+
+  .sort-dropdown {
+    flex-shrink: 0;
+  }
+
+  .upload-batch span {
     display: none;
   }
 

@@ -1,8 +1,34 @@
 <template>
-  <div class="media-detail-page" v-if="media">
-    <div class="detail-layout">
+  <div class="media-detail-page">
+    <!-- 首屏加载骨架，避免白屏闪烁 -->
+    <div v-if="loading && !media" class="detail-layout" aria-busy="true" aria-label="加载回忆详情">
+      <div class="skeleton detail-stage-skeleton" />
+      <div class="detail-panel detail-panel-skeleton">
+        <div class="skeleton sk-line sk-xs" />
+        <div class="skeleton sk-line sk-lg" />
+        <div class="skeleton sk-line sk-sm" />
+        <div class="sk-pills">
+          <div class="skeleton sk-pill" />
+          <div class="skeleton sk-pill" />
+          <div class="skeleton sk-pill" />
+        </div>
+        <div class="skeleton sk-block" />
+      </div>
+    </div>
+
+    <!-- 加载失败兜底 -->
+    <div v-else-if="loadError && !media" class="empty-state">
+      <div class="empty-icon"><AppIcon name="image" :size="26" /></div>
+      <p>回忆加载失败，可能已被删除或网络异常</p>
+      <div class="error-actions">
+        <button class="btn btn-primary" @click="loadMedia">重新加载</button>
+        <router-link to="/gallery" class="btn btn-secondary">返回画廊</router-link>
+      </div>
+    </div>
+
+    <div v-else-if="media" class="detail-layout" :class="{ 'is-switching': loading }">
       <!-- 左：大图沉浸区（大屏分栏；窄屏回退堆叠） -->
-      <section class="detail-stage">
+      <section class="detail-stage" :class="{ 'is-video': media.mediaType === 'VIDEO' }">
         <img
           v-if="media.mediaType === 'PHOTO'"
           :src="mediaStore.thumbUrl(media, 's1600')"
@@ -14,15 +40,14 @@
           :src="mediaStore.getMediaUrl(media.originalPath)"
           controls
           autoplay
-          @click="openLightbox"
         ></video>
 
-        <button class="stage-nav prev" :disabled="!hasPrev" title="上一张" @click="goPrev">‹</button>
-        <button class="stage-nav next" :disabled="!hasNext" title="下一张" @click="goNext">›</button>
+        <button class="stage-nav prev" :disabled="!hasPrev" title="上一张 (←)" aria-label="上一张" @click="goPrev">‹</button>
+        <button class="stage-nav next" :disabled="!hasNext" title="下一张 (→)" aria-label="下一张" @click="goNext">›</button>
 
         <div class="stage-footer">
-          <span class="stage-meta">{{ media.filename }}</span>
-          <button class="stage-zoom" title="点击放大" @click="openLightbox">⤢</button>
+          <span v-if="media.mediaType === 'PHOTO'" class="stage-meta">{{ media.filename }}</span>
+          <button class="stage-zoom" title="灯箱全屏查看" aria-label="灯箱全屏查看" @click="openLightbox">⤢</button>
         </div>
       </section>
 
@@ -87,9 +112,9 @@
             <h3>回忆备注</h3>
             <button v-if="!editingNote" class="btn btn-secondary" @click="editingNote = true">
               <AppIcon name="edit" :size="14" />
-              添加备注
+              {{ note ? '编辑备注' : '添加备注' }}
             </button>
-            <button v-else class="btn btn-ghost" @click="editingNote = false">取消</button>
+            <button v-else class="btn btn-ghost" @click="cancelEditNote">取消</button>
           </div>
 
           <div v-if="editingNote" class="note-editor">
@@ -166,7 +191,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
 import { notesApi, mediaApi } from '@/api'
@@ -182,6 +207,8 @@ const mediaStore = useMediaStore()
 const toast = useToast()
 
 const media = ref(null)
+const loading = ref(true)
+const loadError = ref(false)
 const note = ref(null)
 const editingNote = ref(false)
 const noteContent = ref('')
@@ -242,28 +269,71 @@ async function retryTag() {
   }
 }
 
-onMounted(loadMedia)
+function onKeydown(e) {
+  if (lightboxOpen.value || deleteOpen.value) return
+  if (e.metaKey || e.ctrlKey || e.altKey) return
+  const tag = e.target?.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'VIDEO' || e.target?.isContentEditable) return
+  if (e.key === 'ArrowLeft' && hasPrev.value) {
+    e.preventDefault()
+    goPrev()
+  } else if (e.key === 'ArrowRight' && hasNext.value) {
+    e.preventDefault()
+    goNext()
+  }
+}
+
+onMounted(() => {
+  loadMedia()
+  window.addEventListener('keydown', onKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+})
 
 // 同故事照片在详情页内部切换：不整页跳转、不滚顶，原地换图
 watch(() => route.params.id, (id, oldId) => {
-  if (id && id !== oldId) loadMedia()
+  if (id && id !== oldId) {
+    editingNote.value = false
+    loadMedia()
+  }
 })
 
 async function loadMedia() {
-  media.value = await mediaApi.getOne(route.params.id)
-  await loadNote()
+  loading.value = true
+  loadError.value = false
+  try {
+    media.value = await mediaApi.getOne(route.params.id)
+    await loadNote()
+  } catch {
+    loadError.value = true
+    if (!media.value) toast.error('加载回忆详情失败')
+  } finally {
+    loading.value = false
+  }
 }
 
 async function loadNote() {
   try {
     note.value = await notesApi.findByMedia(route.params.id)
-    noteContent.value = note.value.content
+    noteContent.value = note.value.content || ''
     selectedMood.value = note.value.mood || ''
     noteTags.value = [...(note.value.tags || [])]
   } catch {
     note.value = null
+    noteContent.value = ''
+    selectedMood.value = ''
     noteTags.value = []
   }
+}
+
+function cancelEditNote() {
+  editingNote.value = false
+  tagInput.value = ''
+  noteContent.value = note.value?.content || ''
+  selectedMood.value = note.value?.mood || ''
+  noteTags.value = [...(note.value?.tags || [])]
 }
 
 // 添加标签：去空白、去重、限长
@@ -383,6 +453,53 @@ async function executeDelete() {
   grid-template-columns: 1fr 380px;
   gap: $space-5;
   align-items: start;
+  transition: opacity 0.18s $ease-out;
+
+  &.is-switching {
+    opacity: 0.72;
+  }
+}
+
+.detail-stage-skeleton {
+  min-height: 460px;
+  border-radius: $radius-lg;
+}
+
+.detail-panel-skeleton {
+  min-height: 360px;
+  gap: $space-3;
+}
+
+.sk-line {
+  height: 16px;
+  border-radius: $radius-sm;
+  &.sk-xs { width: 64px; height: 12px; }
+  &.sk-lg { width: 68%; height: 28px; }
+  &.sk-sm { width: 48%; height: 14px; }
+}
+
+.sk-pills {
+  display: flex;
+  gap: 8px;
+  margin: $space-2 0;
+}
+
+.sk-pill {
+  width: 62px;
+  height: 24px;
+  border-radius: $radius-full;
+}
+
+.sk-block {
+  height: 120px;
+  border-radius: $radius-md;
+  margin-top: $space-2;
+}
+
+.error-actions {
+  display: flex;
+  justify-content: center;
+  gap: $space-3;
 }
 
 /* 左：大图沉浸区 */
@@ -438,6 +555,16 @@ async function executeDelete() {
   padding: $space-4 $space-5;
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
   color: #fff;
+  pointer-events: none;
+
+  /* 视频模式下把放大按钮移到右上角，避免遮挡原生播放控制条 */
+  .is-video & {
+    top: 0;
+    bottom: auto;
+    justify-content: flex-end;
+    background: none;
+    padding: $space-3 $space-4;
+  }
 }
 
 .stage-meta {
@@ -457,6 +584,7 @@ async function executeDelete() {
   place-items: center;
   cursor: pointer;
   flex-shrink: 0;
+  pointer-events: auto;
 }
 
 /* 右：信息固定栏 */

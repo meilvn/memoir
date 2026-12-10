@@ -237,7 +237,10 @@ function close() {
 }
 
 function goDetail() {
-  if (current.value) router.push(`/media/${current.value.id}`)
+  if (!current.value) return
+  const id = current.value.id
+  close()
+  router.push(`/media/${id}`)
 }
 
 function downloadCurrent() {
@@ -398,7 +401,7 @@ watch(() => props.index, resetZoom)
   z-index: 1000;
   display: flex;
   flex-direction: column;
-  background: rgba(22, 20, 18, 0.96);
+  background: rgba(20, 18, 16, 0.985);
   backdrop-filter: blur(6px);
   color: #f5f1ea;
 }
@@ -706,7 +709,7 @@ watch(() => props.index, resetZoom)
   .lb-nav { width: 38px; height: 38px; }
   .lb-info { flex-wrap: wrap; gap: $space-2; }
 
-  /* 移动端简化按钮 */
+  /* 移动端保留「查看详情」按钮，保证手机端可进入详情写备注、查看 AI 标签 */
   .lb-actions {
     gap: $space-1;
 
@@ -715,10 +718,16 @@ watch(() => props.index, resetZoom)
       height: 34px;
     }
   }
+}
 
-  /* 移动端隐藏部分按钮 */
-  .lb-btn[title*="查看详情"] {
-    display: none;
+@media (max-width: 380px) {
+  .lb-top {
+    padding: $space-2 $space-3;
+  }
+
+  .lb-actions .lb-btn {
+    width: 32px;
+    height: 32px;
   }
 }
 
