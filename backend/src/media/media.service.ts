@@ -39,9 +39,10 @@ import {
   defaultVisibility,
   canMutate,
 } from '@common/family-scope'
+import { resolveDataDir } from '@common/utils/data-dir'
 
-const UPLOAD_DIR = join(process.cwd(), 'uploads')
-const THUMB_DIR = join(process.cwd(), 'thumbnails')
+const uploadDir = () => join(resolveDataDir(), 'uploads')
+const thumbDir = () => join(resolveDataDir(), 'thumbnails')
 const THUMB_WIDTH = 400
 // 多档缩略图长边宽度：200 小卡片 / 400 列表 / 800 灯箱 / 1600 详情高清
 const THUMB_SIZES = [200, 400, 800, 1600]
@@ -79,8 +80,8 @@ export class MediaService {
     private mediaRepository: Repository<Media>,
     private readonly taggingService: TaggingService,
   ) {
-    ensureDir(UPLOAD_DIR)
-    ensureDir(THUMB_DIR)
+    ensureDir(uploadDir())
+    ensureDir(thumbDir())
   }
 
   async upload(
@@ -129,7 +130,7 @@ export class MediaService {
     const safeName = `${Date.now()}_${randomUUID().slice(0, 8)}${ext}`
 
     // First copy to temp so we can read EXIF/dimensions
-    const tmpDir = join(UPLOAD_DIR, 'tmp')
+    const tmpDir = join(uploadDir(), 'tmp')
     ensureDir(tmpDir)
     const tmpPath = join(tmpDir, safeName)
     copyFileSync(file.path, tmpPath)
@@ -199,7 +200,7 @@ export class MediaService {
     const day = String(takenAt.getDate()).padStart(2, '0')
 
     const relDir = join(`${year}`, month, day)
-    const absDir = join(UPLOAD_DIR, toStr(year), toStr(month), toStr(day))
+    const absDir = join(uploadDir(), toStr(year), toStr(month), toStr(day))
     ensureDir(absDir)
 
     const absPath = join(absDir, safeName)
@@ -207,7 +208,7 @@ export class MediaService {
 
     // Generate thumbnail
     const thumbRelDir = join(`${year}`, month, day)
-    const thumbAbsDir = join(THUMB_DIR, toStr(year), toStr(month), toStr(day))
+    const thumbAbsDir = join(thumbDir(), toStr(year), toStr(month), toStr(day))
     ensureDir(thumbAbsDir)
     const thumbName = safeName.replace(ext, '_thumb.jpg')
     const thumbAbsPath = join(thumbAbsDir, thumbName)
@@ -686,7 +687,7 @@ export class MediaService {
     }
     for (const p of [...new Set(paths)]) {
       try {
-        const fp = join(process.cwd(), ...p.replace(/^\/+/, '').split('/'))
+        const fp = join(resolveDataDir(), ...p.replace(/^\/+/, '').split('/'))
         unlinkSync(fp)
       } catch (e: any) {
         if (e?.code !== 'ENOENT') {
@@ -851,7 +852,7 @@ export class MediaService {
       }
       usedNames.add(entryPath)
 
-      const abs = join(process.cwd(), ...m.originalPath.replace(/^\/+/, '').split('/'))
+      const abs = join(resolveDataDir(), ...m.originalPath.replace(/^\/+/, '').split('/'))
       if (existsSync(abs)) {
         entries.push({
           name: entryPath,

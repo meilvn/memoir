@@ -26,6 +26,7 @@ import { OperationLog } from '@logs/operation-log.entity'
 import { FamilyMilestone } from './milestones/entities/family-milestone.entity'
 import { Person } from './people/entities/person.entity'
 import { MediaFace } from './people/entities/media-face.entity'
+import { migrations } from './migrations'
 
 @Module({
   imports: [
@@ -55,6 +56,10 @@ import { MediaFace } from './people/entities/media-face.entity'
       // synchronize 会在启动时按实体自动改表（甚至删列丢数据），生产环境必须关闭。
       // 默认仅在本地开发开启，且可用 DB_SYNC=false 强制关闭；生产请用 npm run migration:run 管理表结构。
       synchronize: process.env.NODE_ENV !== 'production' && process.env.DB_SYNC !== 'false',
+      // 迁移由 MigrationBootstrapService 统一调度：升级前可先拍保底快照，
+      // 这里关闭 TypeORM 自带的启动时执行，避免快照还没拍就先改了表。
+      migrations,
+      migrationsRun: false,
       logging: false,
       // SQLite 并发相关设置：
       // - WAL：读不阻塞写、写不阻塞读（默认的 DELETE 日志模式下读写互斥，写请求会让读请求排队）

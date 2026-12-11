@@ -3,6 +3,7 @@ const path = require('path')
 const fs = require('fs')
 const paths = require('./paths')
 const backend = require('./backend')
+const staticServer = require('./static-server')
 
 // 开发态（未打包）加载 Vite dev server（热更新）；打包后加载本地产物
 const isDev = !app.isPackaged
@@ -10,6 +11,7 @@ let win = null
 let tray = null
 let isQuitting = false
 let lastPickedFolder = ''
+let staticHandle = null
 
 const MEDIA_EXT_MIME = {
   '.jpg': 'image/jpeg',
@@ -176,7 +178,11 @@ async function createWindow() {
     await win.loadURL('http://localhost:5173')
     win.webContents.openDevTools({ mode: 'detach' })
   } else {
-    await win.loadFile(path.join(paths.frontendDist(), 'index.html'))
+    // 走本机静态服务而不是 file://：保证资源路径、SPA 路由刷新和离线人脸模型都能加载
+    if (!staticHandle) {
+      staticHandle = await staticServer.startStaticServer(paths.frontendDist())
+    }
+    await win.loadURL(staticHandle.origin)
   }
 
   // 外部链接交给系统浏览器，不在应用内打开
@@ -205,6 +211,20 @@ ipcMain.handle('desktop:set-prefs', (_event, partial) => {
 })
 
 // 每日「历史上的今天」系统通知（每天最多提醒一次）
+// preload 同步读取：前端 api 层在模块初始化时就要拿到真实后端地址
+ipcMain.on('desktop:get-info', (event) => {
+  event.returnValue = {
+    apiBase: backend.getApiBase(),
+    dataDir: paths.dataDir(),
+  }
+})
+
+// 设置页「打开数据文件夹」：便于插 U 盘做异地冷备
+ipcMain.handle('desktop:open-data-folder', async () => {
+  const err = await shell.openPath(paths.dataDir())
+  return { opened: !err, error: err || '' }
+})
+
 ipcMain.handle('desktop:notify-otd', (_event, payload) => {
   const count = Number(payload?.count || 0)
   if (!count || !Notification.isSupported()) return { shown: false }
@@ -263,10 +283,26 @@ app.whenReady().then(async () => {
   if (process.platform === 'win32') {
     app.setAppUserModelId('com.memoir.desktop')
   }
+
+  if (!isDev) {
+    try {
+      staticHandle = await staticServer.startStaticServer(paths.frontendDist())
+    } catch (err) {
+      console.error('前端静态服务启动失败：', err)
+      dialog.showErrorBox('启动失败', `无法加载应用界面：${err?.message || err}`)
+      app.quit()
+      return
+    }
+  }
+
   try {
-    await backend.startBackend()
+    await backend.startBackend({ corsOrigin: staticHandle?.origin })
   } catch (err) {
     console.error('后端启动失败：', err)
+    dialog.showErrorBox(
+      '启动失败',
+      `本地服务未能启动：${err?.message || err}\n\n请检查数据目录权限或稍后重试。`,
+    )
   }
   createTray()
   await createWindow()
@@ -280,6 +316,10 @@ app.on('window-all-closed', () => {
   const prefs = loadPrefs()
   if (prefs.minimizeToTray && tray && !isQuitting) return
   backend.stopBackend()
+  if (staticHandle) {
+    void staticHandle.close()
+    staticHandle = null
+  }
   if (process.platform !== 'darwin') app.quit()
 })
 
@@ -290,4 +330,8 @@ app.on('before-quit', () => {
     tray = null
   }
   backend.stopBackend()
+  if (staticHandle) {
+    void staticHandle.close()
+    staticHandle = null
+  }
 })

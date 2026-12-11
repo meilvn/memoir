@@ -6,6 +6,7 @@ import { Request, Response, NextFunction } from 'express'
 import { join } from 'path'
 import { AppModule } from './app.module'
 import { StaticAuthGuard } from '@common/guards/static-auth.guard'
+import { resolveDataDir } from '@common/utils/data-dir'
 
 const logger = new Logger('Bootstrap')
 
@@ -83,10 +84,11 @@ async function bootstrap() {
       })
   })
 
-  // 路径基于项目根目录解析，避免受启动时 cwd 影响
-  const rootDir = join(__dirname, '..')
+  // 静态目录与上传目录统一到 DATA_DIR：桌面端由 Electron 指向 userData，
+  // Web 端沿用 process.cwd()，不再写死安装目录导致打包后图片全 404。
+  const dataDir = resolveDataDir()
   for (const dir of ['uploads', 'thumbnails']) {
-    app.useStaticAssets(join(rootDir, dir), {
+    app.useStaticAssets(join(dataDir, dir), {
       prefix: `/${dir}/`,
       index: false,
       fallthrough: false,

@@ -19,9 +19,10 @@ import { UsersService } from '@users/users.service'
 import { CurrentUser } from '@common/decorators/current-user.decorator'
 import { Roles } from '@common/decorators/roles.decorator'
 import { AuditLog } from '@common/decorators/audit-log.decorator'
+import { resolveDataDir } from '@common/utils/data-dir'
 import { CreateUserDto, UpdateUserRoleDto, UpdateProfileDto, ChangePasswordDto } from '@users/dto/users.dto'
 
-const AVATAR_DIR = join(process.cwd(), 'uploads', 'avatars')
+const AVATAR_DIR = join(resolveDataDir(), 'uploads', 'avatars')
 const AVATAR_MIME = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 const AVATAR_MAX_SIZE = 5 * 1024 * 1024
 

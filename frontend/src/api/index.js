@@ -7,15 +7,19 @@ import axios from 'axios'
  * 页面里的 `localhost` 指向手机自己，所有请求都会失败（登录必挂）。
  *
  * 策略（按优先级）：
- * 1. 显式配置 VITE_API_BASE —— 生产/独立域名部署时使用
- * 2. 开发环境：跟随当前页面 hostname，端口换到 3000
+ * 1. Electron 桌面端：主进程注入的真实后端地址（本机随机空闲端口）
+ * 2. 显式配置 VITE_API_BASE —— 生产/独立域名部署时使用
+ * 3. 开发环境：跟随当前页面 hostname，端口换到 3000
  *    → 电脑访问 localhost:5173 得到 localhost:3000
  *    → 手机访问 192.168.1.22:5173 得到 192.168.1.22:3000
- * 3. 兜底：同源（空字符串），适用于前后端同域反代部署
+ * 4. 兜底：同源（空字符串），适用于前后端同域反代部署
  */
 const API_PORT = import.meta.env.VITE_API_PORT || '3000'
 
 function resolveApiBase() {
+  if (typeof window !== 'undefined' && window.electronAPI?.apiBase) {
+    return window.electronAPI.apiBase
+  }
   const explicit = import.meta.env.VITE_API_BASE
   if (explicit) return explicit
 
@@ -224,6 +228,29 @@ export const milestonesApi = {
   update: (id, data) => api.patch(`/milestones/${id}`, data),
   remove: (id) => api.delete(`/milestones/${id}`),
   findMedia: (id) => api.get(`/milestones/${id}/media`),
+}
+
+// 数据健康与本地快照（仅 ADMIN 可调用，后端 RolesGuard 强校验）
+export const maintenanceApi = {
+  health: () => api.get('/admin/maintenance/health'),
+  backup: () => api.post('/admin/maintenance/backup'),
+  listBackups: () => api.get('/admin/maintenance/backups'),
+  download: async (filename) => {
+    const blob = await api.get(`/admin/maintenance/backups/${encodeURIComponent(filename)}`, {
+      responseType: 'blob',
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  },
+  remove: (filename) => api.delete(`/admin/maintenance/backups/${encodeURIComponent(filename)}`),
+  cleanupOrphans: (dryRun = false) =>
+    api.post('/admin/maintenance/cleanup-orphans', null, { params: { dryRun: dryRun ? 'true' : 'false' } }),
 }
 
 // 全离线人脸识别聚类与人物墙（V3-C2）

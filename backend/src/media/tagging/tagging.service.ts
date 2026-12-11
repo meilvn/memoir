@@ -4,13 +4,14 @@ import { Repository } from 'typeorm'
 import { join } from 'path'
 import { Media } from '@media/entities/media.entity'
 import { ScopeUser, canMutate } from '@common/family-scope'
+import { resolveDataDir } from '@common/utils/data-dir'
 import { VisionProvider, TagInput, TagResult } from './tag-result'
 import { OllamaProvider } from './providers/ollama.provider'
 import { PyimgtagProvider } from './providers/pyimgtag.provider'
 
 /** 把 `/uploads/...` 这样的相对路径解析成本机绝对路径 */
 function resolveAbs(rel: string | null | undefined): string {
-  return join(process.cwd(), ...(rel || '').replace(/^\/+/, '').split('/'))
+  return join(resolveDataDir(), ...(rel || '').replace(/^\/+/, '').split('/'))
 }
 
 /**

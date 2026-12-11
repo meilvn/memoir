@@ -5,6 +5,7 @@ import * as bcrypt from 'bcrypt'
 import { unlinkSync } from 'fs'
 import { join } from 'path'
 import { User } from '@users/entities/user.entity'
+import { resolveDataDir } from '@common/utils/data-dir'
 import { CreateUserDto, UpdateUserRoleDto, UpdateProfileDto, ChangePasswordDto } from '@users/dto/users.dto'
 
 @Injectable()
@@ -109,7 +110,7 @@ export class UsersService {
   private removeLocalAvatar(url?: string) {
     if (!url || !url.startsWith('/uploads/avatars/')) return
     try {
-      unlinkSync(join(process.cwd(), url.replace(/^\//, '')))
+      unlinkSync(join(resolveDataDir(), url.replace(/^\//, '')))
     } catch {
       // 文件可能已不存在，忽略
     }

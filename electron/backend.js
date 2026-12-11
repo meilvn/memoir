@@ -1,18 +1,54 @@
 const { spawn } = require('child_process')
 const { app } = require('electron')
 const http = require('http')
+const net = require('net')
 const path = require('path')
 const fs = require('fs')
+const { randomBytes } = require('crypto')
 const paths = require('./paths')
 
-const PORT = Number(process.env.ELECTRON_BACKEND_PORT) || 3000
 let child = null
+let apiBase = ''
 
-/** 准备数据目录下的上传 / 缩略图子目录 */
+/** 前端请求后端时使用的真实地址（端口为启动时自动分配的空闲端口） */
+function getApiBase() {
+  return apiBase
+}
+
+/** 准备数据目录下的业务子目录 */
 function ensureDataDirs(dir) {
-  for (const sub of ['uploads', 'thumbnails']) {
+  for (const sub of ['uploads', 'thumbnails', 'backups']) {
     fs.mkdirSync(path.join(dir, sub), { recursive: true })
   }
+}
+
+/**
+ * 桌面端首次启动生成随机签名密钥并落盘，之后每次复用。
+ * 生产环境缺 JWT_SECRET 后端会直接拒绝启动；持久化也保证重启软件不用重新登录。
+ */
+function ensureJwtSecret(dir) {
+  const file = path.join(dir, 'jwt.secret')
+  try {
+    const existing = fs.readFileSync(file, 'utf8').trim()
+    if (existing.length >= 32) return existing
+  } catch {
+    // 首次启动，下面生成
+  }
+  const secret = randomBytes(32).toString('hex')
+  fs.writeFileSync(file, secret, { mode: 0o600 })
+  return secret
+}
+
+/** 让系统分配一个空闲端口，避免与用户已有的 3000 端口冲突 */
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer()
+    srv.once('error', reject)
+    srv.listen(0, '127.0.0.1', () => {
+      const port = srv.address().port
+      srv.close(() => resolve(port))
+    })
+  })
 }
 
 /** 轮询后端端口，就绪后 resolve */
@@ -37,23 +73,35 @@ function waitPort(port, timeoutMs = 20000) {
 
 /**
  * 在本地拉起 NestJS 后端子进程。
- * 后端代码用 process.cwd() 解析 uploads/thumbnails，因此把 cwd 指到数据目录；
- * 数据库与上传目录通过环境变量 / 相对路径落在同一数据目录下。
+ * ELECTRON_RUN_AS_NODE=1 让 Electron 这次以纯 Node 方式运行后端脚本，不再弹第二个窗口；
+ * DATA_DIR 把所有上传/缩略图/备份/数据库统一指到 userData，避免打包后静态资源 404。
  */
-async function startBackend() {
+async function startBackend(options = {}) {
   const dir = paths.dataDir()
   ensureDataDirs(dir)
 
-  const entry = paths.backendEntry()
+  const port = await findFreePort()
+  const secret = ensureJwtSecret(dir)
+  const isProd = process.env.NODE_ENV === 'production' || app.isPackaged
   const env = {
     ...process.env,
-    // 开发态用 development 让 TypeORM 自动建表；打包后走 production（迁移管理表结构）
-    NODE_ENV: process.env.NODE_ENV || (app.isPackaged ? 'production' : 'development'),
-    PORT: String(PORT),
+    ELECTRON_RUN_AS_NODE: '1',
+    NODE_ENV: isProd ? 'production' : 'development',
+    PORT: String(port),
     DATABASE_PATH: path.join(dir, 'family_memoir.db'),
-    UPLOAD_DIR: path.join(dir, 'uploads'),
+    DATA_DIR: dir,
+    JWT_SECRET: secret,
+  }
+  if (isProd) {
+    env.DB_AUTO_MIGRATE = 'true'
+  }
+  if (options.corsOrigin) {
+    env.CORS_ORIGIN = [process.env.CORS_ORIGIN, options.corsOrigin]
+      .filter(Boolean)
+      .join(',')
   }
 
+  const entry = paths.backendEntry()
   child = spawn(process.execPath, [entry], {
     cwd: dir,
     env,
@@ -65,7 +113,8 @@ async function startBackend() {
   child.stderr.on('data', (d) => console.error(`[backend] ${d.toString().trim()}`))
   child.on('exit', (code) => console.log(`[backend] 退出，code=${code}`))
 
-  await waitPort(PORT)
+  await waitPort(port)
+  apiBase = `http://127.0.0.1:${port}`
   return child
 }
 
@@ -75,6 +124,7 @@ function stopBackend() {
     child.kill()
     child = null
   }
+  apiBase = ''
 }
 
-module.exports = { startBackend, stopBackend, PORT }
+module.exports = { startBackend, stopBackend, getApiBase }

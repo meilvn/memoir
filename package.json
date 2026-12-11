@@ -8,7 +8,9 @@
     "dev": "electron .",
     "build:fe": "npm --prefix frontend run build",
     "build:be": "npm --prefix backend run build",
-    "dist": "npm run build:fe && npm run build:be && electron-builder"
+    "dist": "npm run build:fe && npm run build:be && electron-builder",
+    "dist:dir": "npm run build:fe && npm run build:be && electron-builder --dir",
+    "verify:desktop": "node electron/verify.js"
   },
   "devDependencies": {
     "electron": "^45.6.2",
@@ -54,8 +56,5 @@
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico"
     }
-  },
-  "dependencies": {
-    "memoir-desktop": "file:"
   }
 }

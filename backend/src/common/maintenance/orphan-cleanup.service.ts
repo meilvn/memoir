@@ -5,6 +5,7 @@ import { join, relative } from 'path'
 import { Media } from '@media/entities/media.entity'
 import { User } from '@users/entities/user.entity'
 import { Album } from '@albums/entities/album.entity'
+import { resolveDataDir } from '@common/utils/data-dir'
 
 export interface OrphanSweepOptions {
   dryRun?: boolean
@@ -183,7 +184,7 @@ export class OrphanCleanupService implements OnModuleInit, OnModuleDestroy {
       options.graceMs !== undefined
         ? Math.max(0, options.graceMs)
         : Math.max(0, Number(process.env.ORPHAN_CLEANUP_GRACE_MS) || DEFAULT_GRACE_MS)
-    const baseDir = options.baseDir || process.cwd()
+    const baseDir = options.baseDir || resolveDataDir()
 
     const report: OrphanSweepReport = {
       dryRun,

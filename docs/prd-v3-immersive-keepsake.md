@@ -159,3 +159,20 @@
   - 新增 `/people` 人物墙页：顶部增量离线扫描条（显示待扫数量、进度条、开始/暂停/继续，绝不阻塞页面）、已命名家人头像墙、待命名分组一键命名、人物合并模式与路人隐藏；
   - 新增 `/people/:id` 人物专题页：展示该家人全部出镜照片，支持灯箱、一键电视放映、重命名与直达画廊；
   - `MediaDetailView.vue` 展示该照片识别/标记的出镜家人胶囊并支持顺手补标；上传完成的照片在后台静默尝试本地识别归人。
+
+---
+
+## V3-D 详细设计（数据长久保障 & Electron 工程化发布）
+
+### 1. SQLite 在线热备与健康巡检
+- **统一数据根目录**：新增 `backend/src/common/utils/data-dir.ts` 的 `resolveDataDir()`，优先读取 `DATA_DIR`，未配置时回退 `process.cwd()`。桌面端由 Electron 把 `DATA_DIR` 指向系统 `userData`；Web 端行为完全不变。`main.ts` 静态资源、`media.service.ts`、`media.module.ts`、`tagging.service.ts`、`users.controller.ts`、`users.service.ts`、`orphan-cleanup.service.ts` 与备份服务统一走此入口，解决打包后「上传写在 A 处、静态服务读 B 处」导致图片 404 的问题。
+- **在线热备**：`BackupHealthService`（归入 `MaintenanceModule`）调用 `better-sqlite3` 的 `db.backup()`，把 WAL 中尚未 checkpoint 的事务一并完整写入临时文件后原子改名，避免直接复制主库造成的残缺快照。文件名 `memoir-年月日-时分秒-{auto|manual|pre-migrate}.db`，后台启动 10 分钟后首备、之后每 24 小时一次，按时间滚动保留最近 7 份（可用 `BACKUP_KEEP_COUNT` 调整）。
+- **一键巡检**：`PRAGMA integrity_check`、数据库/日志体积、最新迁移版本、媒体/故事/相册/家庭/人物/纪念日计数；逐条核对未删除媒体的原图与多档缩略图是否存在（最多返回 20 条缺失样例）；统计原图/缩略图/数据库/快照各自占用空间；输出「健康 / 需留意 / 异常」三档结论与大白话提示（如「已 4 天未备份」「发现 2 个缩略图缺失」）。
+- **管理员接口**：`GET /admin/maintenance/health`、`POST /admin/maintenance/backup`、`GET /admin/maintenance/backups`、`GET /admin/maintenance/backups/:filename`、`DELETE /admin/maintenance/backups/:filename`，类级 `@Roles('ADMIN')` 隔离，下载/删除用文件名正则白名单防 `../` 路径穿越，写操作记入审计日志。
+- **前端体验**：`SettingsView.vue` 新增仅管理员可见的「数据健康与本地快照」卡片（红陶土 + 暖纸/暖墨风格，兼容深浅色与长辈大字模式）：健康状态与大白话提醒、核心指标、空间账本、立即热备、快照下载/删除、孤儿文件「预检 → 确认清理」两步；桌面端额外显示数据目录并提供「打开文件夹」按钮，便于插 U 盘做异地冷备。
+
+### 2. Electron 打包发布修复与启动迁移自检
+- **五个打包隐患一次性根治**：① 生产态持久化 64 位随机 `JWT_SECRET` 到 `jwt.secret`，避免缺密钥拒启；② 拉起后端时注入 `ELECTRON_RUN_AS_NODE=1`，不再弹第二个窗口；③ 静态目录统一到 `DATA_DIR`，图片不再 404；④ 打包态改用 `127.0.0.1` 随机端口的极简静态服务托管 `frontend/dist`（含 SPA 路由回退），并把该源加入后端 `CORS_ORIGIN` 白名单，`fetch()` 离线人脸模型不再被 `file://` 拦截；⑤ 启动自动执行幂等迁移。
+- **端口与密钥**：后端端口由系统分配空闲端口，避免与用户已占用的 3000 冲突；真实地址经同步 IPC 在模块加载前注入前端 `window.electronAPI.apiBase`，前后端端口分离，不与 `/albums`、`/people` 等同名路由撞车。
+- **升级保底**：`src/migrations/index.ts` 集中导出 11 份幂等迁移，`app.module.ts` 与 `data-source.ts` 共用（不再依赖 glob 匹配）；`MigrationBootstrapService` 在生产或 `DB_AUTO_MIGRATE=true` 时检查待执行迁移，**若库中已有数据先生成 `pre-migrate` 快照再升表**，失败直接终止进程，绝不带着旧表结构继续服务。
+- **构建脚本**：`npm run dist:dir` 产出免安装绿色目录版（`release/win-unpacked/`，不提交 Git）；`npm run verify:desktop` 用真实 Electron（NODE 模式）拉起生产态后端，验证空库建表、老库升级与保底快照、管理员健康检查、路径穿越与权限隔离、6 个离线模型文件齐备，并检出 `better-sqlite3` / `sharp` / `bcrypt` 的 Electron 兼容性。

@@ -8,13 +8,14 @@ import { Media } from '@media/entities/media.entity'
 import { diskStorage } from 'multer'
 import { extname, join } from 'path'
 import { randomUUID } from 'crypto'
+import { resolveDataDir } from '@common/utils/data-dir'
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Media]),
     MulterModule.register({
       storage: diskStorage({
-        destination: join(process.cwd(), 'uploads', 'temp'),
+        destination: join(resolveDataDir(), 'uploads', 'temp'),
         filename: (req, file, cb) => {
           const extName = extname(file.originalname)
           cb(null, `${Date.now()}_${randomUUID().slice(0, 8)}${extName}`)

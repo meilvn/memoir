@@ -13,6 +13,7 @@ import { OperationLog } from './src/logs/operation-log.entity'
 import { FamilyMilestone } from './src/milestones/entities/family-milestone.entity'
 import { Person } from './src/people/entities/person.entity'
 import { MediaFace } from './src/people/entities/media-face.entity'
+import { migrations } from './src/migrations'
 
 // TypeORM CLI 专用数据源（migration:generate / migration:run / migration:revert）。
 // 应用运行时走 AppModule 里的 TypeOrmModule.forRoot，两者共用同一份实体列表与 env。
@@ -39,7 +40,7 @@ export default new DataSource({
     Person,
     MediaFace,
   ],
-  migrations: ['dist-db/src/migrations/*.js'],
+  migrations,
   synchronize: false,
   logging: false,
   // 与运行时（AppModule）保持一致，避免 CLI 迁移时的锁行为与线上不同

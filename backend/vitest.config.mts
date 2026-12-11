@@ -14,6 +14,7 @@ export default defineConfig({
       '@auth': resolve(__dirname, 'src/auth'),
       '@logs': resolve(__dirname, 'src/logs'),
       '@common': resolve(__dirname, 'src/common'),
+      '@admin': resolve(__dirname, 'src/admin'),
     },
   },
   test: {

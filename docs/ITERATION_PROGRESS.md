@@ -12,12 +12,12 @@
 
 | 字段 | 当前值 |
 | :--- | :--- |
-| **最新已完成阶段** | **V3-C2**（家庭重要纪念日倒计时聚合 + 全离线自动人脸识别聚类人物墙） |
-| **最新主干提交** | V3-C2（前序基线 `28cf4fe`，推送后同步 `origin/main`） |
-| **下一阶段任务** | **V3-D**（Electron 一键打包发布、启动迁移自检与 SQLite 本地快照备份/健康巡检） |
-| **后续规划阶段** | 延后优化项（相册只读限时分享链接，见 `todo.md`） |
-| **最新数据库迁移** | `1797700000000-AddMilestonesAndFaces.ts`（后续新增迁移时间戳请递增至 `1797800000000+`） |
-| **后端测试套件** | 11 个 Vitest 测试文件，54 项测试（`backend/test/*.spec.ts`） |
+| **最新已完成阶段** | **V3-D**（SQLite 在线热备与健康巡检 + Electron 打包发布修复与启动迁移自检） |
+| **最新主干提交** | V3-D（见最新提交，前序基线 `f4a7f44`） |
+| **下一阶段任务** | 延后优化项（相册只读限时分享链接，见 `todo.md`） |
+| **后续规划阶段** | 暂无新的 V3 阶段；如需新增请从 V3-E 起编号 |
+| **最新数据库迁移** | `1797700000000-AddMilestonesAndFaces.ts`（V3-D 仅集中导出迁移，未新增表结构变更；后续新增迁移时间戳请递增至 `1797800000000+`） |
+| **后端测试套件** | 12 个 Vitest 测试文件，60 项测试（`backend/test/*.spec.ts`，新增 `v3d-backup-health.spec.ts`） |
 | **技术栈** | Frontend: Vue 3 + Vite + Pinia + SCSS + GSAP + tsparticles + Three.js + `@vladmandic/face-api`（全离线本地模型）；Backend: NestJS 12 + TypeORM + better-sqlite3；Desktop: Electron |
 
 ---
@@ -43,7 +43,9 @@
    - 后端测试：`npm --prefix backend test`
    - 后端编译与迁移编译：`npm --prefix backend run build`、`npm --prefix backend run migration:build`
    - 前端构建：`npm --prefix frontend run build`
-   - Electron 语法自检：`node --check electron/main.js`、`node --check electron/preload.js`
+   - Electron 语法自检：`node --check electron/main.js`、`node --check electron/preload.js`、`node --check electron/static-server.js`
+   - 桌面端发布自检：`npm run verify:desktop`（真实 Electron 拉起生产态后端，验空库建表/老库升级/健康检查）
+   - 绿色目录版打包：`npm run dist:dir`（产物 `release/win-unpacked/`，不提交 Git）
 
 ---
 
@@ -60,13 +62,29 @@
 | **V3** | **V3-A** | ✅ 已完成 | `13dc4d9` | V3 PRD + 长辈大字版（关怀模式）、16:9 客厅电视放映室 `/slideshow`（含投屏指南）、多端深浅色视觉验收与修复 |
 | **V3** | **V3-B** | ✅ 已完成 | `24d2e90` | 年度回忆报告与相册详情 `@media print` 杂志级 PDF 打印排版 + `usePrintBook` 高清预加载 |
 | **V3** | **V3-C1** | ✅ 已完成 | `28cf4fe` | 上传 4 级自动日期兜底、单张与批量拍摄时间/城市补录、黑曜石鎏金 `Three.js` 3D 中国旅行地图 `/travel-map` 与城市专题页 `/travel-map/:city` |
-| **V3** | **V3-C2** | ✅ 已完成 | 见最新提交 | 家庭重要纪念日倒计时与照片自动聚合（`/milestones`）、全离线内置模型自动人脸识别聚类人物墙（`/people`、`/people/:id`） |
-| **V3** | **V3-D** | ⬜ 待开发 | — | **下一阶段**：Electron 一键打包与启动迁移自检、SQLite 定时本地快照备份与健康度巡检 |
+| **V3** | **V3-C2** | ✅ 已完成 | `f4a7f44` | 家庭重要纪念日倒计时与照片自动聚合（`/milestones`）、全离线内置模型自动人脸识别聚类人物墙（`/people`、`/people/:id`） |
+| **V3** | **V3-D** | ✅ 已完成 | 见最新提交 | SQLite 在线热备与健康巡检（管理员设置卡片）、统一 `DATA_DIR`、启动迁移自检 + 升级前保底快照、Electron 打包发布修复（本机静态服务 / 持久化密钥 / 空闲端口 / 自动迁移） |
 | **后续优化** | Backlog | ⬜ 延后 | — | 相册只读限时分享链接（可选密码与有效期、免登录只读浏览页与范围签名校验，见 `todo.md`） |
 
 ---
 
 ## 4. 已完成迭代明细（代码级索引）
+
+### V3-D：数据长久保障与 Electron 发布修复（2026-12-11）
+- **统一数据目录**：
+  - `backend/src/common/utils/data-dir.ts` 新增 `resolveDataDir()`（优先 `DATA_DIR`，回退 `process.cwd()`）；`main.ts` 静态资源、`media.service.ts`、`media.module.ts`、`tagging.service.ts`、`users.controller.ts`、`users.service.ts`、`orphan-cleanup.service.ts` 与备份服务全部收口，Web 端行为不变。
+- **备份与健康巡检**：
+  - `backend/src/common/maintenance/backup-health.service.ts`：`better-sqlite3` 在线 `db.backup()` 热备（临时文件 + 原子改名），按时间滚动保留最近 7 份；`auto` / `manual` / `pre-migrate` 三类来源；健康巡检覆盖 `PRAGMA integrity_check`、媒体/故事等计数、原图与缩略图缺失核对（最多 20 条样例）、磁盘账本与快照时效，输出「健康 / 需留意 / 异常」三档结论。
+  - 管理员接口（`AdminController`，类级 `@Roles('ADMIN')`）：`GET /admin/maintenance/health`、`POST /admin/maintenance/backup`、`GET /admin/maintenance/backups`、`GET /admin/maintenance/backups/:filename`（文件名白名单防路径穿越）、`DELETE /admin/maintenance/backups/:filename`，写操作全部 `@AuditLog`。
+  - 前端 `SettingsView.vue` 新增仅管理员可见的「数据健康与本地快照」卡片：健康总览、重新体检、立即热备、快照下载/删除、孤儿文件「预检 → 确认清理」两步、桌面端「打开数据文件夹」；`api/index.js` 新增 `maintenanceApi` 并优先使用 `window.electronAPI.apiBase`。
+- **迁移与启动自检**：
+  - `backend/src/migrations/index.ts` 集中导出 11 份幂等迁移，`app.module.ts` 与 `data-source.ts` 共用；`migrationsRun: false` 交由 `MigrationBootstrapService` 调度。
+  - `MigrationBootstrapService`：生产或 `DB_AUTO_MIGRATE=true` 时检查待执行迁移；库里已有数据则先生成 `pre-migrate` 保底快照再升表，失败直接抛出让进程退出。
+- **Electron 打包修复**：
+  - `electron/static-server.js`：`127.0.0.1` 随机端口托管 `frontend/dist`，带 SPA 回退，解决 `file://` 下资源/路由/离线人脸模型加载失败；`main.js` 打包态改走本机地址，启动失败弹友好错误框。
+  - `electron/backend.js`：`ELECTRON_RUN_AS_NODE=1`、系统空闲端口、`jwt.secret` 持久化、`DATA_DIR` 与 `CORS_ORIGIN` 注入；`preload.js` 同步暴露 `apiBase` / `dataDir` / `openDataFolder`。
+  - `package.json` 移除自引用依赖，新增 `dist:dir`（绿色目录版）与 `verify:desktop`。
+- **验证**：`backend/test/v3d-backup-health.spec.ts`（6 项：迁移幂等、在线热备与滚动清理、缺失文件识别、路径穿越防护、管理员隔离、老库升级保底）；`npm run verify:desktop` 全通过；`npm run dist:dir` 产出 `release/win-unpacked/`，隔离 userData 启动冒烟通过。
 
 ### V3-C2：家庭纪念日 & 全离线自动人脸识别聚类人物墙（2026-12-11）
 - **数据库与迁移**：
@@ -138,18 +156,16 @@
 
 ---
 
-## 6. 下一阶段任务指引：**V3-D（工程化发布与数据长久保障）**
+## 6. 下一阶段任务指引：**延后优化项（V3-E 候选）**
 
-### 目标范围
-1. **SQLite 定时本地快照备份与一键健康巡检**
-   - 后端新增 `BackupService`（归入 `MaintenanceModule`）：利用 `better-sqlite3` 的在线 `.backup()` 安全热备数据库至本地 `backups/` 目录（自动保留最近 7 份滚动快照，绝不锁库损坏 WAL）；
-   - 提供管理员接口：`GET /admin/maintenance/health`（检查 DB 完整性 `PRAGMA integrity_check`、媒体/缩略图缺失文件数、磁盘占用、最近备份时间）、`POST /admin/maintenance/backup`（手动触发即时快照）与备份下载；
-   - 前端 `SettingsView.vue`（管理员可见）新增「数据健康与本地快照」卡片。
-2. **Electron 安装包构建与启动迁移自检**
-   - 复核 `electron/backend.js` 启动前自动执行 TypeORM 幂等迁移（保证升级安装包后旧本地库无缝升表不丢数据）；
-   - 校验 `package.json` 的 `electron-builder` 配置（包含 `frontend/dist/models/face/**` 与 `electron/assets/icon.*`），验证打包脚本与离线模型加载路径。
-3. **延后优化项（按需）**
-   - 相册只读限时分享链接（可选访问密码与有效期、免登录只读浏览页与范围签名校验，见 `todo.md`）。
+V3-D 已完成，当前无强制排期的新阶段。后续如需继续迭代，从下列候选中选择并编号为 V3-E：
+
+1. **相册只读限时分享链接**（见 `todo.md`）
+   - 为单个相册生成带访问密码与有效期的只读链接；后端按范围签名校验，免登录只读浏览页不得访问未授权媒体；到期自动失效。
+2. **桌面端增量体验**
+   - 系统级开机自启、全局快捷键唤起、外部照片拖拽直接导入等（需在 `electron/` 内新增安全 IPC 并保持白名单校验）。
+3. **继续沿用 V3-D 的工程约束**
+   - 任何落盘路径必须走 `resolveDataDir()`；新增表结构必须提供幂等迁移并在 `src/migrations/index.ts` 导出；桌面端改动后必须跑 `npm run verify:desktop` 与 `npm run dist:dir` 冒烟。
 
 ---
 
