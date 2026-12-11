@@ -22,7 +22,7 @@ import { AuditLog } from '@common/decorators/audit-log.decorator'
 import { resolveDataDir } from '@common/utils/data-dir'
 import { CreateUserDto, UpdateUserRoleDto, UpdateProfileDto, ChangePasswordDto } from '@users/dto/users.dto'
 
-const AVATAR_DIR = join(resolveDataDir(), 'uploads', 'avatars')
+const avatarDir = () => join(resolveDataDir(), 'uploads', 'avatars')
 const AVATAR_MIME = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 const AVATAR_MAX_SIZE = 5 * 1024 * 1024
 
@@ -41,8 +41,9 @@ export class UsersController {
     FileInterceptor('file', {
       storage: diskStorage({
         destination: (req, file, cb) => {
-          mkdirSync(AVATAR_DIR, { recursive: true })
-          cb(null, AVATAR_DIR)
+          const dir = avatarDir()
+          mkdirSync(dir, { recursive: true })
+          cb(null, dir)
         },
         filename: (req, file, cb) => {
           cb(null, `${Date.now()}_${randomUUID().slice(0, 8)}${extname(file.originalname).toLowerCase()}`)

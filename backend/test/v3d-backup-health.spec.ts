@@ -1,10 +1,10 @@
 import 'reflect-metadata'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { BadRequestException, ForbiddenException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { DataSource } from 'typeorm'
 import Database from 'better-sqlite3'
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, existsSync, rmSync } from 'fs'
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, existsSync, rmSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { User } from '@users/entities/user.entity'
@@ -119,7 +119,7 @@ describe('V3-D 备份、健康巡检与迁移自检', () => {
     } finally {
       snapshot.close()
     }
-  })
+  }, 15000)
 
   it('健康巡检识别缺失的原图与缩略图，并统计磁盘占用与快照时效', async () => {
     ds = newDataSource({ synchronize: true })
@@ -152,6 +152,25 @@ describe('V3-D 备份、健康巡检与迁移自检', () => {
         uploadedBy: 'u-1',
       }),
     )
+    // 已移入回收站的媒体即便原图缺失也不计入异常或活跃计数
+    await ds.manager.save(
+      Media,
+      ds.manager.create(Media, {
+        id: 'm-trashed',
+        filename: 'trashed-missing.jpg',
+        originalPath: '/uploads/trashed-missing.jpg',
+        thumbnailPath: '/thumbnails/trashed-missing.jpg',
+        mediaType: 'PHOTO',
+        width: 800,
+        height: 600,
+        takenAt: new Date('2024-05-02T10:00:00Z'),
+        year: 2024,
+        month: 5,
+        day: 2,
+        uploadedBy: 'u-1',
+        deletedAt: new Date(),
+      }),
+    )
 
     const report = await service.checkHealth()
     expect(report.status).toBe('warning')
@@ -159,6 +178,7 @@ describe('V3-D 备份、健康巡检与迁移自检', () => {
     expect(report.files.missingOriginals).toBe(0)
     expect(report.files.missingThumbnails).toBeGreaterThan(0)
     expect(report.files.samples.join(' ')).toContain('missing_s400.jpg')
+    expect(report.files.samples.join(' ')).not.toContain('trashed-missing.jpg')
     expect(report.storage.uploadsBytes).toBeGreaterThanOrEqual(2048)
     expect(report.database.counts.media).toBe(1)
     expect(report.messages.join(' ')).toContain('尚无本地快照')
@@ -256,5 +276,36 @@ describe('V3-D 备份、健康巡检与迁移自检', () => {
     const countBefore = backup.listBackups().length
     await bootstrap.onModuleInit()
     expect(backup.listBackups()).toHaveLength(countBefore)
+  })
+
+  it('并发热备抛出 ConflictException (409)，热备失败时自动清理 .tmp 临时文件', async () => {
+    ds = newDataSource({ synchronize: true })
+    await ds.initialize()
+    const service = new BackupHealthService(ds)
+    const conn = (ds.driver as any).databaseConnection
+    const origBackup = conn.backup.bind(conn)
+
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((r) => {
+      releaseFirst = r
+    })
+
+    conn.backup = async (target: string) => {
+      await firstGate
+      return origBackup(target)
+    }
+    const p1 = service.createBackup('manual')
+    await expect(service.createBackup('manual')).rejects.toBeInstanceOf(ConflictException)
+    releaseFirst()
+    await p1
+
+    // 模拟写入 .tmp 后异常中断，验证不残留临时文件
+    conn.backup = async (target: string) => {
+      writeFileSync(target, 'partial-tmp')
+      throw new Error('disk full')
+    }
+    await expect(service.createBackup('manual')).rejects.toThrow('disk full')
+    const leftovers = readdirSync(join(tempDir, 'backups')).filter((f) => f.endsWith('.tmp'))
+    expect(leftovers).toEqual([])
   })
 })

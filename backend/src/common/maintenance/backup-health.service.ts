@@ -1,5 +1,14 @@
-import { Injectable, Logger, OnModuleInit, OnModuleDestroy, BadRequestException, NotFoundException } from '@nestjs/common'
-import { DataSource } from 'typeorm'
+import {
+  Injectable,
+  Logger,
+  OnModuleInit,
+  OnModuleDestroy,
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common'
+import { DataSource, IsNull } from 'typeorm'
 import {
   existsSync,
   mkdirSync,
@@ -171,7 +180,7 @@ export class BackupHealthService implements OnModuleInit, OnModuleDestroy {
 
   /** 手动/定时/升级前保底：生成一份完整在线快照，并按时间滚动保留最近 N 份 */
   async createBackup(source: BackupSource = 'manual'): Promise<BackupRecord> {
-    if (this.running) throw new Error('已有备份任务在执行，请稍后重试')
+    if (this.running) throw new ConflictException('已有备份任务在执行，请稍后重试')
     this.running = true
     try {
       const dir = this.backupDir()
@@ -181,14 +190,23 @@ export class BackupHealthService implements OnModuleInit, OnModuleDestroy {
       const tmpPath = join(dir, `.${filename}.${randomUUID().slice(0, 8)}.tmp`)
       const db = this.sqlite
       if (!db || typeof db.backup !== 'function') {
-        throw new Error('当前数据库驱动不支持在线热备')
+        throw new ServiceUnavailableException('当前数据库驱动不支持在线热备')
       }
 
-      await db.backup(tmpPath)
-      // 同一秒内连点两次「立即热备」时文件名会相同；Windows 下 rename 到已存在文件会失败，
-      // 这里先让同秒旧快照被新快照覆盖（内容一样新），保证按钮永不因重名报错。
-      if (existsSync(finalPath)) unlinkSync(finalPath)
-      renameSync(tmpPath, finalPath)
+      try {
+        await db.backup(tmpPath)
+        // 同一秒内连点两次「立即热备」时文件名会相同；Windows 下 rename 到已存在文件会失败，
+        // 这里先让同秒旧快照被新快照覆盖（内容一样新），保证按钮永不因重名报错。
+        if (existsSync(finalPath)) unlinkSync(finalPath)
+        renameSync(tmpPath, finalPath)
+      } catch (err) {
+        try {
+          if (existsSync(tmpPath)) unlinkSync(tmpPath)
+        } catch {
+          // ignore temp cleanup failure
+        }
+        throw err
+      }
 
       const records = this.listBackups()
       const keep = Math.max(1, Number(process.env.BACKUP_KEEP_COUNT) || DEFAULT_KEEP)
@@ -281,8 +299,19 @@ export class BackupHealthService implements OnModuleInit, OnModuleDestroy {
       // 全新空库尚未执行迁移，版本记为 0
     }
 
+    const activeMediaCount = await (async () => {
+      try {
+        const rows = await this.dataSource.query(
+          `SELECT COUNT(*) AS c FROM "media" WHERE "deleted_at" IS NULL`,
+        )
+        return Number(rows?.[0]?.c ?? 0)
+      } catch {
+        return this.tableCount('media')
+      }
+    })()
+
     const counts = {
-      media: await this.tableCount('media'),
+      media: activeMediaCount,
       notes: await this.tableCount('notes'),
       albums: await this.tableCount('albums'),
       families: await this.tableCount('families'),
@@ -298,6 +327,7 @@ export class BackupHealthService implements OnModuleInit, OnModuleDestroy {
     }
     try {
       const medias = await this.dataSource.manager.find(Media, {
+        where: { deletedAt: IsNull() },
         select: { originalPath: true, thumbnailPath: true, thumbnails: true },
       })
       for (const m of medias) {

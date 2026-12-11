@@ -7,6 +7,7 @@ import { TaggingService } from './tagging/tagging.service'
 import { Media } from '@media/entities/media.entity'
 import { diskStorage } from 'multer'
 import { extname, join } from 'path'
+import { mkdirSync } from 'fs'
 import { randomUUID } from 'crypto'
 import { resolveDataDir } from '@common/utils/data-dir'
 
@@ -15,7 +16,11 @@ import { resolveDataDir } from '@common/utils/data-dir'
     TypeOrmModule.forFeature([Media]),
     MulterModule.register({
       storage: diskStorage({
-        destination: join(resolveDataDir(), 'uploads', 'temp'),
+        destination: (_req, _file, cb) => {
+          const dir = join(resolveDataDir(), 'uploads', 'temp')
+          mkdirSync(dir, { recursive: true })
+          cb(null, dir)
+        },
         filename: (req, file, cb) => {
           const extName = extname(file.originalname)
           cb(null, `${Date.now()}_${randomUUID().slice(0, 8)}${extName}`)

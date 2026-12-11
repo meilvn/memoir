@@ -303,6 +303,14 @@ app.whenReady().then(async () => {
       '启动失败',
       `本地服务未能启动：${err?.message || err}\n\n请检查数据目录权限或稍后重试。`,
     )
+    backend.stopBackend()
+    if (staticHandle) {
+      await staticHandle.close().catch(() => {})
+      staticHandle = null
+    }
+    isQuitting = true
+    app.quit()
+    return
   }
   createTray()
   await createWindow()

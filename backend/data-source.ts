@@ -1,6 +1,8 @@
 import 'reflect-metadata'
 import { config as loadEnv } from 'dotenv'
 import { DataSource } from 'typeorm'
+import { join } from 'path'
+import { resolveDataDir } from './src/common/utils/data-dir'
 import { User } from './src/users/entities/user.entity'
 import { Media } from './src/media/entities/media.entity'
 import { Note } from './src/notes/entities/note.entity'
@@ -25,7 +27,7 @@ loadEnv()
 
 export default new DataSource({
   type: 'better-sqlite3',
-  database: process.env.DATABASE_PATH || './family_memoir.db',
+  database: process.env.DATABASE_PATH || join(resolveDataDir(), 'family_memoir.db'),
   entities: [
     User,
     Media,

@@ -4,7 +4,7 @@ import { BackupHealthService } from './backup-health.service'
 import { MigrationBootstrapService } from './migration-bootstrap.service'
 
 @Module({
-  providers: [OrphanCleanupService, BackupHealthService, MigrationBootstrapService],
+  providers: [MigrationBootstrapService, OrphanCleanupService, BackupHealthService],
   exports: [OrphanCleanupService, BackupHealthService],
 })
 export class MaintenanceModule {}

@@ -51,20 +51,58 @@ function findFreePort() {
   })
 }
 
-/** 轮询后端端口，就绪后 resolve */
-function waitPort(port, timeoutMs = 20000) {
+/** 轮询后端端口，同时监听子进程提前退出或启动报错 */
+function waitPort(port, proc, getStderr, timeoutMs = 20000) {
   return new Promise((resolve, reject) => {
     const start = Date.now()
+    let settled = false
+    let pollTimer = null
+
+    const cleanup = () => {
+      if (pollTimer) {
+        clearTimeout(pollTimer)
+        pollTimer = null
+      }
+      proc.removeListener('exit', onExit)
+      proc.removeListener('error', onProcErr)
+    }
+
+    const fail = (err) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(err)
+    }
+
+    const onExit = (code) => {
+      const detail = (getStderr?.() || '').trim()
+      const tail = detail ? `：${detail.slice(-300)}` : ''
+      fail(new Error(`后端进程提前退出（code=${code}）${tail}`))
+    }
+
+    const onProcErr = (err) => {
+      fail(new Error(`无法拉起后端进程：${err?.message || err}`))
+    }
+
+    proc.once('exit', onExit)
+    proc.once('error', onProcErr)
+
     const tick = () => {
+      if (settled) return
       const req = http.get(`http://127.0.0.1:${port}/`, (res) => {
         res.destroy()
-        resolve(true)
+        if (!settled) {
+          settled = true
+          cleanup()
+          resolve(true)
+        }
       })
       req.on('error', () => {
+        if (settled) return
         if (Date.now() - start > timeoutMs) {
-          return reject(new Error(`后端在 ${timeoutMs}ms 内未就绪`))
+          return fail(new Error(`后端在 ${timeoutMs}ms 内未就绪`))
         }
-        setTimeout(tick, 300)
+        pollTimer = setTimeout(tick, 300)
       })
     }
     tick()
@@ -109,11 +147,21 @@ async function startBackend(options = {}) {
     windowsHide: true,
   })
 
+  let recentStderr = ''
   child.stdout.on('data', (d) => console.log(`[backend] ${d.toString().trim()}`))
-  child.stderr.on('data', (d) => console.error(`[backend] ${d.toString().trim()}`))
+  child.stderr.on('data', (d) => {
+    const msg = d.toString()
+    recentStderr = (recentStderr + msg).slice(-1000)
+    console.error(`[backend] ${msg.trim()}`)
+  })
   child.on('exit', (code) => console.log(`[backend] 退出，code=${code}`))
 
-  await waitPort(port)
+  try {
+    await waitPort(port, child, () => recentStderr)
+  } catch (err) {
+    stopBackend()
+    throw err
+  }
   apiBase = `http://127.0.0.1:${port}`
   return child
 }

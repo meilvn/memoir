@@ -448,6 +448,13 @@
     </section>
 
     <ChangePasswordModal v-model="pwdOpen" :saving="pwdSaving" @save="handleChangePassword" />
+    <ConfirmDialog
+      v-model="backupDeleteOpen"
+      title="删除本地快照"
+      :message="backupDeleteTarget ? `确定删除 ${formatBackupTime(backupDeleteTarget.createdAt)} 的快照吗？此操作不可恢复。` : ''"
+      confirm-text="确认删除"
+      @confirm="executeDeleteBackup"
+    />
   </div>
 </template>
 
@@ -461,6 +468,7 @@ import { usersApi, familiesApi, mediaApi, maintenanceApi, API_BASE, peekSignedUr
 import { useSignedUrl, prefetchSignedUrls, signOne } from '@/composables/useSignedUrl'
 import AppIcon from '@/components/AppIcon.vue'
 import ChangePasswordModal from '@/components/ChangePasswordModal.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -485,6 +493,8 @@ const backups = ref([])
 const backingUp = ref(false)
 const downloading = ref('')
 const deleting = ref('')
+const backupDeleteOpen = ref(false)
+const backupDeleteTarget = ref(null)
 const cleanupPreview = ref(null)
 const cleanupBusy = ref(false)
 const cleanupResult = ref('')
@@ -568,8 +578,14 @@ async function downloadBackup(b) {
   }
 }
 
-async function deleteBackup(b) {
-  if (!window.confirm(`确定删除 ${formatBackupTime(b.createdAt)} 的快照吗？此操作不可恢复。`)) return
+function deleteBackup(b) {
+  backupDeleteTarget.value = b
+  backupDeleteOpen.value = true
+}
+
+async function executeDeleteBackup() {
+  const b = backupDeleteTarget.value
+  if (!b) return
   deleting.value = b.filename
   try {
     await maintenanceApi.remove(b.filename)
@@ -579,6 +595,7 @@ async function deleteBackup(b) {
     toast.error(err?.message || '删除失败')
   } finally {
     deleting.value = ''
+    backupDeleteTarget.value = null
   }
 }
 

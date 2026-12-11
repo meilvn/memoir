@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
 import { TypeOrmModule } from '@nestjs/typeorm'
+import { join } from 'path'
+import { resolveDataDir } from '@common/utils/data-dir'
 import { AuthModule } from '@auth/auth.module'
 import { UsersModule } from '@users/users.module'
 import { MediaModule } from '@media/media.module'
@@ -38,7 +40,7 @@ import { migrations } from './migrations'
     SignedUrlModule,
     TypeOrmModule.forRoot({
       type: 'better-sqlite3' as any,
-      database: process.env.DATABASE_PATH || './family_memoir.db',
+      database: process.env.DATABASE_PATH || join(resolveDataDir(), 'family_memoir.db'),
       entities: [
         User,
         Media,
