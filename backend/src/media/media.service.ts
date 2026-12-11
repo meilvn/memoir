@@ -19,6 +19,8 @@ import { Media } from '@media/entities/media.entity'
 import { Album } from '@albums/entities/album.entity'
 import { AlbumMedia } from '@albums/entities/album-media.entity'
 import { Note } from '@notes/entities/note.entity'
+import { Person } from '../people/entities/person.entity'
+import { MediaFace } from '../people/entities/media-face.entity'
 import { QueryMediaDto } from '@media/dto/query-media.dto'
 import { ExportMediaDto } from '@media/dto/export-media.dto'
 import {
@@ -335,6 +337,11 @@ export class MediaService {
     if (dto.albumId) {
       qb.innerJoin(AlbumMedia, 'am', 'am.media_id = m.id AND am.album_id = :albumId', {
         albumId: dto.albumId,
+      })
+    }
+    if (dto.personId) {
+      qb.innerJoin(MediaFace, 'mf', 'mf.media_id = m.id AND mf.person_id = :personId', {
+        personId: dto.personId,
       })
     }
     if (dto.mediaType) qb.andWhere('m.media_type = :mediaType', { mediaType: dto.mediaType })
@@ -802,6 +809,11 @@ export class MediaService {
         albumId: dto.albumId,
       })
     }
+    if (dto.personId) {
+      qb.innerJoin(MediaFace, 'mf', 'mf.media_id = m.id AND mf.person_id = :personId', {
+        personId: dto.personId,
+      })
+    }
     if (dto.mediaIds?.length) {
       qb.andWhere('m.id IN (:...mediaIds)', { mediaIds: dto.mediaIds })
     }
@@ -1155,12 +1167,37 @@ export class MediaService {
       .sort((a, b) => b.count - a.count)
       .slice(0, 5)
 
+    // 4. 人物检索（按已命名家人模糊匹配）
+    let matchedPeople: Array<{ id: string; name: string }> = []
+    if (this.mediaRepository.manager.connection.hasMetadata(Person)) {
+      const pQb = this.mediaRepository.manager
+        .createQueryBuilder(Person, 'p')
+        .where('p.is_hidden = 0')
+        .andWhere("p.name != ''")
+      if (user && user.role !== 'ADMIN') {
+        if (user.familyId) {
+          pQb.andWhere('(p.family_id = :fid OR (p.family_id IS NULL AND p.owner_id = :uid))', {
+            fid: user.familyId,
+            uid: user.sub,
+          })
+        } else {
+          pQb.andWhere('p.family_id IS NULL AND p.owner_id = :uid', { uid: user.sub })
+        }
+      }
+      const allPeople = await pQb.getMany()
+      matchedPeople = allPeople
+        .filter((p) => p.name.toLowerCase().includes(lower))
+        .slice(0, 5)
+        .map((p) => ({ id: p.id, name: p.name }))
+    }
+
     return {
       query: q,
       media: matchedMedia,
       albums: matchedAlbums,
       stories: matchedStories,
       places,
+      people: matchedPeople,
     }
   }
 

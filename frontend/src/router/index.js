@@ -160,6 +160,45 @@ const routes = [
     },
   },
   {
+    path: '/milestones',
+    name: 'Milestones',
+    component: () => import('@/views/MilestonesView.vue'),
+    meta: {
+      title: '家庭纪念日',
+      requiresAuth: true,
+      breadcrumb: [
+        { label: '首页', to: '/' },
+        { label: '回忆洞察', to: '/stats' },
+      ],
+    },
+  },
+  {
+    path: '/people',
+    name: 'People',
+    component: () => import('@/views/PeopleView.vue'),
+    meta: {
+      title: '出镜家人',
+      requiresAuth: true,
+      breadcrumb: [
+        { label: '首页', to: '/' },
+        { label: '回忆洞察', to: '/stats' },
+      ],
+    },
+  },
+  {
+    path: '/people/:id',
+    name: 'PersonDetail',
+    component: () => import('@/views/PersonDetailView.vue'),
+    meta: {
+      title: '家人相册',
+      requiresAuth: true,
+      breadcrumb: [
+        { label: '首页', to: '/' },
+        { label: '出镜家人', to: '/people' },
+      ],
+    },
+  },
+  {
     path: '/travel-map',
     name: 'TravelMap',
     component: () => import('@/views/TravelMapView.vue'),

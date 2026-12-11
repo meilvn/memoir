@@ -12,7 +12,7 @@
 | **V3-A（已完成）** | 长辈友好模式 & 客厅电视放映室 + 全站视觉验收 | 长辈大字版/高对比度开关、`/slideshow` 16:9 电视沉浸放映室（环境光模糊背板 + 故事字幕 + 遥控器/键盘控制 + 防息屏 + 投屏指南）、V2+V3-A 全站多端深浅色视觉验收与细节精修 | 前端构建 + 后端回归测试 + 桌面/移动深浅色真实渲染验收 → 推送 GitHub |
 | **V3-B（已完成）** | 纪念册杂志级 PDF 打印排版 | 年度回忆报告与相册详情 `@media print` 杂志级 PDF 打印排版（高清预加载、防断页、暖纸高对比刊头刊尾；*相册只读限时分享延后至后续优化项*） | 前端构建 + 后端回归 + 打印媒体预览验收 → 推送 GitHub |
 | **V3-C1（已完成）** | 3D 中国旅行地图 & 老照片日期地点补录 | 上传 4 级自动日期兜底（EXIF/视频/微信文件名时间戳/`lastModified`）、单张与批量拍摄日期/城市补录（含中国 100+ 城市离线坐标库）、黑曜石鎏金 `Three.js` 3D 中国旅行地图（`/travel-map`，含实景拍立得牵引浮标、贴地坐标钉、流星航线、重走旅途飞行回放、黑金足迹卡）与城市图文视频页（`/travel-map/:city`） | 后端 Vitest + 编译 + 前端构建 + 浏览器 3D 地图与城市图文视频实测 → 提交推送 |
-| **V3-C2** | 家庭纪念日与出镜人物维度 | 家庭重要纪念日倒计时与自动照片聚合、轻量出镜家人标签与按人物检索 | 后端迁移 + Vitest + 前端构建 → 推送 GitHub |
+| **V3-C2（已完成）** | 家庭纪念日与全离线自动人脸识别人物墙 | 家庭重要纪念日倒计时与历年同日照片自动聚合（`/milestones`）、基于本地内置模型的全离线人脸识别/自动聚类人物墙（`/people`、`/people/:id`）与按人物检索 | 后端迁移 + Vitest + 前端构建 → 推送 GitHub |
 | **V3-D** | 工程化发布与数据长久保障 | Electron 安装包构建与启动迁移自检、SQLite 本地快照备份与健康度巡检 | 全量回归 + 打包自检 → 推送 GitHub |
 
 ---
@@ -124,3 +124,38 @@
 - 新增 `TravelCityView.vue`，按城市聚合展示该趟旅行的全部照片与视频，顶部呈现省份、时间跨度、照片与视频计数及返回 3D 地图入口；
 - 支持「全部 / 照片 / 视频」筛选与正倒序切换，点击照片进灯箱浏览、点击视频直接播放，支持直达媒体详情页；
 - 配套幂等演示种子脚本 `backend/seed-travel-demo.js`（`npm run seed:travel`），内置 9 座中国代表城市（北京、上海、杭州、青岛、成都、西安、三亚、丽江、拉萨）的实景照片、短视频、多档缩略图与旅行故事。
+
+---
+
+## V3-C2 详细设计（家庭纪念日 & 全离线自动人脸识别人物墙）
+
+### 1. 家庭重要纪念日倒计时与照片自动聚合（`/milestones`）
+- **数据模型**：新增 `family_milestones` 表（幂等迁移 `1797700000000-AddMilestonesAndFaces.ts`），字段含 `id`、`family_id`、`created_by`、`title`、`milestone_date`（`YYYY-MM-DD`）、`kind`（`birthday` / `anniversary` / `custom`）、`repeat_yearly`、`note`、`cover_media_id`。
+- **后端能力**（`MilestonesModule`）：
+  - `GET /milestones`：按距下次纪念日天数升序返回，自动计算 `daysUntilNext`（兼容跨年与闰年 2 月 29 日）、`nextOccurrenceDate`、`yearsCount`（周年/岁数），并自动匹配同月日前后 ±3 天窗口（非循环项匹配精准日期）的可见未删除照片计数与封面。
+  - `GET /milestones/:id/media`：返回该纪念日历年聚合照片，支持在纪念日页直接预览与一键进入 `/slideshow?source=milestone&milestoneId=...` 电视放映。
+  - `POST /milestones`、`PATCH /milestones/:id`、`DELETE /milestones/:id`：校验家庭组/创建者或管理员权限。
+- **前端体验**：
+  - 首页（`HomeView.vue`）展示克制温暖的「即将到来的纪念日」卡片条，提示最近 30 天内的家庭生日/纪念日并一键跳转；
+  - 新增 `/milestones` 纪念日页：倒计时卡片墙、新增/编辑/删除弹窗、展开浏览历年同日照片集与灯箱/电视放映。
+
+### 2. 全离线自动人脸识别、聚类与人物墙（`/people`）
+- **核心隐私与免手动原则**：
+  - **100% 本地离线**：基于 `@vladmandic/face-api` 将轻量模型权重（`ssd_mobilenetv1` + `face_landmark_68_tiny` + `face_recognition`，约 12MB）直接内置于 `frontend/public/models/face/`，运行时零外网请求、原图永不离开本机。
+  - **只命名一次，后续自动归类**：浏览器/Electron 本地提取每张脸的归一化坐标框 `box` 与 128 维特征向量 `descriptor`（数学指纹，不可逆还原原图），提交至本地后端与同家庭组已有 `Person` 均值特征做欧氏距离比对（阈值 `< 0.52` 自动归入同一人，否则生成待命名人物分组）；用户只需为每个头像分组点一次「起名」，新上传照片自动识别归类。
+- **数据模型**：
+  - `people` 表：`id`、`family_id`、`owner_id`、`name`（空串表示待命名分组）、`cover_media_id`、`cover_box`（归一化头像裁剪框）、`avg_descriptor`（128 维聚类均值）、`is_hidden`（一键隐藏路人）；
+  - `media_faces` 表：`id`、`media_id`（级联删）、`person_id`（置空删）、`box`、`descriptor`、`confidence`、`source`（`auto` / `manual`）；
+  - `media` 表新增 `face_scanned_at`（`datetime`, nullable），实现增量扫描（已扫照片包括风景照不重复扫描）。
+- **后端能力**（`PeopleModule` + `MediaService` 扩展）：
+  - `GET /people`：列出全部未隐藏人物（已命名优先、照片数倒序）及 `unscannedCount` / `totalPhotos`；
+  - `GET /people/unscanned`：分页拉取待扫描的可见未删除照片；
+  - `POST /people/scan/:mediaId`：接收本地提取的人脸框与特征向量，自动欧氏距离聚类归人并更新均值特征与 `face_scanned_at`；
+  - `PATCH /people/:id`：重命名人物或隐藏/恢复路人；
+  - `POST /people/merge`：事务级合并多个相似人物分组并重算均值特征；
+  - `POST /people/media/:mediaId/assign` & `DELETE /people/media/:mediaId/person/:personId`：少量侧脸/背影照片的手动补标与移除兜底；
+  - `GET /media?personId=...` 与 `GET /media/quick-search` 同步打通按人物检索。
+- **前端体验**：
+  - 新增 `/people` 人物墙页：顶部增量离线扫描条（显示待扫数量、进度条、开始/暂停/继续，绝不阻塞页面）、已命名家人头像墙、待命名分组一键命名、人物合并模式与路人隐藏；
+  - 新增 `/people/:id` 人物专题页：展示该家人全部出镜照片，支持灯箱、一键电视放映、重命名与直达画廊；
+  - `MediaDetailView.vue` 展示该照片识别/标记的出镜家人胶囊并支持顺手补标；上传完成的照片在后台静默尝试本地识别归人。

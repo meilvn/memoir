@@ -130,6 +130,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
 import { albumsApi } from '@/api'
+import { scanUploadedFileSilently } from '@/composables/useFaceScanner'
 import { useToast } from 'vue-toastification'
 import { celebrateMascot } from '@/composables/useMascot'
 import AppIcon from '@/components/AppIcon.vue'
@@ -369,6 +370,10 @@ async function submit() {
         const uploaded = await mediaStore.uploadMedia(item.file)
         if (targetAlbumId && uploaded?.id) {
           await albumsApi.addMedia(targetAlbumId, uploaded.id).catch(() => {})
+        }
+        // 本地后台静默离线认人，不阻塞上传流程，照片不上传外网
+        if (uploaded?.id && item.file?.type?.startsWith('image/')) {
+          scanUploadedFileSilently(uploaded.id, item.file).catch(() => {})
         }
         item.status = 'done'
         ok++

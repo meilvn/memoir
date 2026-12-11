@@ -103,6 +103,22 @@
       </div>
     </nav>
 
+    <!-- ===== 即将到来的家庭纪念日轻提示 ===== -->
+    <router-link v-if="nextMilestone" to="/milestones" class="milestone-ribbon">
+      <span class="mr-badge"><AppIcon name="calendar" :size="14" /> 家庭纪念日</span>
+      <span class="mr-text">
+        <template v-if="nextMilestone.isToday">
+          今天是 <strong>{{ nextMilestone.title }}</strong> 🎉
+          <template v-if="nextMilestone.yearsCount > 0">（{{ nextMilestone.kind === 'birthday' ? `${nextMilestone.yearsCount} 岁生日` : `第 ${nextMilestone.yearsCount} 周年` }}）</template>
+        </template>
+        <template v-else>
+          距离 <strong>{{ nextMilestone.title }}</strong> 还有 <strong>{{ nextMilestone.daysUntilNext }} 天</strong>
+          <template v-if="nextMilestone.matchedCount"> · 已为你汇集 {{ nextMilestone.matchedCount }} 张往年同日回忆</template>
+        </template>
+      </span>
+      <span class="mr-go">去看看 <AppIcon name="chevronRight" :size="13" /></span>
+    </router-link>
+
     <!-- ===== 时光之旅：GSAP 滚动叙事 ===== -->
     <section ref="journeyEl" class="journey">
       <div class="section-head">
@@ -355,7 +371,7 @@ import { useRouter } from 'vue-router'
 import { useToast } from 'vue-toastification'
 import { useMediaStore } from '@/stores/media'
 import { useAuthStore } from '@/stores/auth'
-import { mediaApi, notesApi } from '@/api'
+import { mediaApi, notesApi, milestonesApi } from '@/api'
 import { countUp } from '@/directives/reveal'
 import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
@@ -408,6 +424,10 @@ const lightboxSource = ref('recent') // 'otd' | 'picks' | 'recent'
 
 const stats = ref({ total: 0, photos: 0, noteCount: 0, years: [], span: { from: null, to: null } })
 const stories = ref([])
+const milestones = ref([])
+const nextMilestone = computed(() =>
+  milestones.value.find((m) => m.daysUntilNext >= 0 && m.daysUntilNext <= 45) || null,
+)
 const favMap = ref({})
 
 const editOpen = ref(false)
@@ -814,15 +834,17 @@ async function loadAll() {
     // 轮播池与其他模块并行加载，失败不影响首页其余部分
     loadCarouselPool()
 
-    const [statsRes, otdRes, mediaRes, storiesRes] = await Promise.allSettled([
+    const [statsRes, otdRes, mediaRes, storiesRes, msRes] = await Promise.allSettled([
       mediaApi.getStats(),
       mediaApi.getOnThisDay(),
       mediaStore.fetchMedia({ page: 1, limit: 20 }),
       notesApi.findMy(),
+      milestonesApi.findAll(),
     ])
     if (statsRes.status === 'fulfilled' && statsRes.value) stats.value = statsRes.value
     if (otdRes.status === 'fulfilled') onThisDay.value = otdRes.value || []
     if (mediaRes.status === 'fulfilled') recentMedia.value = mediaStore.items
+    if (msRes.status === 'fulfilled' && Array.isArray(msRes.value)) milestones.value = msRes.value
     if (storiesRes.status === 'fulfilled') {
       stories.value = (storiesRes.value || []).map((s) => ({ ...s }))
       stories.value.forEach((s) => {
@@ -2172,5 +2194,57 @@ onUnmounted(() => {
   .otd-grid {
     grid-template-columns: repeat(4, 1fr);
   }
+}
+.milestone-ribbon {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $space-3;
+  margin: 0 auto $space-6;
+  max-width: 1120px;
+  padding: $space-3 $space-4;
+  border-radius: $radius-md;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 10%, var(--bg-card)), var(--bg-card));
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--border));
+  color: var(--text-primary);
+  font-size: $text-sm;
+  transition: transform 0.18s $ease-out, border-color 0.18s $ease-out;
+
+  &:hover {
+    transform: translateY(-1px);
+    border-color: var(--primary);
+  }
+}
+
+.mr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px;
+  border-radius: $radius-full;
+  background: $primary-soft;
+  color: var(--primary-text);
+  font-size: $text-xs;
+  font-weight: 600;
+}
+
+.mr-text {
+  flex: 1;
+  min-width: 200px;
+  color: var(--text-secondary);
+
+  strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+}
+
+.mr-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: $text-xs;
+  font-weight: 500;
+  color: var(--primary-text);
 }
 </style>

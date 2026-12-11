@@ -216,3 +216,27 @@ export const albumsApi = {
   addMedia: (albumId, mediaId) => api.post(`/albums/${albumId}/media/${mediaId}`),
   removeMedia: (albumId, mediaId) => api.delete(`/albums/${albumId}/media/${mediaId}`),
 }
+
+// 家庭重要纪念日（V3-C2）
+export const milestonesApi = {
+  findAll: () => api.get('/milestones'),
+  create: (data) => api.post('/milestones', data),
+  update: (id, data) => api.patch(`/milestones/${id}`, data),
+  remove: (id) => api.delete(`/milestones/${id}`),
+  findMedia: (id) => api.get(`/milestones/${id}/media`),
+}
+
+// 全离线人脸识别聚类与人物墙（V3-C2）
+export const peopleApi = {
+  list: (includeHidden = false) =>
+    api.get('/people', { params: includeHidden ? { includeHidden: 'true' } : undefined }),
+  getOne: (id) => api.get(`/people/${id}`),
+  getUnscanned: (limit = 20) => api.get('/people/unscanned', { params: { limit } }),
+  saveScan: (mediaId, faces) => api.post(`/people/scan/${mediaId}`, { faces }),
+  update: (id, data) => api.patch(`/people/${id}`, data),
+  remove: (id) => api.delete(`/people/${id}`),
+  merge: (sourceIds, targetId) => api.post('/people/merge', { sourceIds, targetId }),
+  getMediaPeople: (mediaId) => api.get(`/people/media/${mediaId}`),
+  assignToMedia: (mediaId, payload) => api.post(`/people/media/${mediaId}/assign`, payload),
+  removeFromMedia: (mediaId, personId) => api.delete(`/people/media/${mediaId}/person/${personId}`),
+}

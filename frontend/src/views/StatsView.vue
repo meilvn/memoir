@@ -8,6 +8,14 @@
           <p class="page-sub">用数字回望这些年的点点滴滴</p>
         </div>
         <div class="head-actions">
+          <router-link to="/people" class="btn btn-secondary review-cta">
+            <AppIcon name="user" :size="15" />
+            <span>出镜家人</span>
+          </router-link>
+          <router-link to="/milestones" class="btn btn-secondary review-cta">
+            <AppIcon name="calendar" :size="15" />
+            <span>家庭纪念日</span>
+          </router-link>
           <router-link to="/places" class="btn btn-secondary review-cta">
             <AppIcon name="pin" :size="15" />
             <span>家庭足迹</span>

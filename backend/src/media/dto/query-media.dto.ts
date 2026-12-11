@@ -13,6 +13,11 @@ export class QueryMediaDto {
   @IsUUID('all', { message: 'albumId 必须是合法的 UUID' })
   albumId?: string
 
+  // 按出镜人物筛选（人物墙跳转画廊使用）
+  @IsOptional()
+  @IsUUID('all', { message: 'personId 必须是合法的 UUID' })
+  personId?: string
+
   @IsOptional()
   @IsInt()
   @Min(1)

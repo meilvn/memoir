@@ -12,6 +12,8 @@ import { GuardsModule } from '@common/guards/guards.module'
 import { SignedUrlModule } from '@common/signed-url/signed-url.module'
 import { LogsModule } from '@logs/operation-log.module'
 import { MaintenanceModule } from '@common/maintenance/maintenance.module'
+import { MilestonesModule } from './milestones/milestones.module'
+import { PeopleModule } from './people/people.module'
 import { User } from '@users/entities/user.entity'
 import { Media } from '@media/entities/media.entity'
 import { Note } from '@notes/entities/note.entity'
@@ -21,6 +23,9 @@ import { AlbumMedia } from '@albums/entities/album-media.entity'
 import { Family } from '@families/entities/family.entity'
 import { FamilyMember } from '@families/entities/family-member.entity'
 import { OperationLog } from '@logs/operation-log.entity'
+import { FamilyMilestone } from './milestones/entities/family-milestone.entity'
+import { Person } from './people/entities/person.entity'
+import { MediaFace } from './people/entities/media-face.entity'
 
 @Module({
   imports: [
@@ -33,7 +38,20 @@ import { OperationLog } from '@logs/operation-log.entity'
     TypeOrmModule.forRoot({
       type: 'better-sqlite3' as any,
       database: process.env.DATABASE_PATH || './family_memoir.db',
-      entities: [User, Media, Note, MediaComment, Album, AlbumMedia, Family, FamilyMember, OperationLog],
+      entities: [
+        User,
+        Media,
+        Note,
+        MediaComment,
+        Album,
+        AlbumMedia,
+        Family,
+        FamilyMember,
+        OperationLog,
+        FamilyMilestone,
+        Person,
+        MediaFace,
+      ],
       // synchronize 会在启动时按实体自动改表（甚至删列丢数据），生产环境必须关闭。
       // 默认仅在本地开发开启，且可用 DB_SYNC=false 强制关闭；生产请用 npm run migration:run 管理表结构。
       synchronize: process.env.NODE_ENV !== 'production' && process.env.DB_SYNC !== 'false',
@@ -58,6 +76,8 @@ import { OperationLog } from '@logs/operation-log.entity'
     GuardsModule,
     LogsModule,
     MaintenanceModule,
+    MilestonesModule,
+    PeopleModule,
   ],
   providers: [
   ],

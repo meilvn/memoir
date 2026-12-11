@@ -123,6 +123,14 @@
                 <AppIcon name="pin" :size="15" />
                 <span>家庭足迹</span>
               </router-link>
+              <router-link to="/people" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
+                <AppIcon name="user" :size="15" />
+                <span>出镜家人</span>
+              </router-link>
+              <router-link to="/milestones" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
+                <AppIcon name="calendar" :size="15" />
+                <span>家庭纪念日</span>
+              </router-link>
               <router-link to="/slideshow" class="dropdown-item" role="menuitem" @click="userMenuOpen = false">
                 <AppIcon name="tv" :size="15" />
                 <span>客厅电视放映</span>

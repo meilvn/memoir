@@ -66,8 +66,14 @@
       @cancel="clearSelection"
     />
 
+    <!-- 出镜家人筛选提示 -->
+    <div v-if="filterPersonId && !loading" class="result-bar">
+      出镜家人「<strong>{{ filterPersonName || '指定家人' }}</strong>」的回忆（共 {{ total }} 条）
+      <button class="result-clear" @click="clearPerson">清除</button>
+    </div>
+
     <!-- 生效的标签筛选提示 -->
-    <div v-if="activeTag && !loading" class="result-bar">
+    <div v-else-if="activeTag && !loading" class="result-bar">
       标签「<strong>{{ activeTag }}</strong>」下的回忆
       <button class="result-clear" @click="activeTag = ''">清除</button>
     </div>
@@ -244,6 +250,8 @@ const activeTag = ref('')
 const filterYear = ref('')
 const filterMonth = ref('')
 const filterPlace = ref('')
+const filterPersonId = ref('')
+const filterPersonName = ref('')
 const aiTag = ref('')
 const sceneCategory = ref('')
 const emotionalTone = ref('')
@@ -293,6 +301,7 @@ const hasActiveFilters = computed(() => {
     || filterYear.value
     || filterMonth.value
     || filterPlace.value
+    || filterPersonId.value
     || dateRange.value.start
     || dateRange.value.end
     || aiFilterActive.value
@@ -379,6 +388,8 @@ async function applyRouteQuery(q = {}) {
     const qYear = Number(q.year)
     const qMonth = Number(q.month)
     const qPlace = readQueryStr(q.place)
+    const qPersonId = readQueryStr(q.personId)
+    const qPersonName = readQueryStr(q.personName)
     const qAiTag = readQueryStr(q.aiTag)
     const qScene = readQueryStr(q.sceneCategory)
     const qTone = readQueryStr(q.emotionalTone)
@@ -392,6 +403,8 @@ async function applyRouteQuery(q = {}) {
     filterYear.value = qYear > 1900 && qYear < 3000 ? qYear : ''
     filterMonth.value = qMonth >= 1 && qMonth <= 12 ? qMonth : ''
     filterPlace.value = qPlace
+    filterPersonId.value = qPersonId
+    filterPersonName.value = qPersonName
     aiTag.value = qAiTag
     sceneCategory.value = qScene
     emotionalTone.value = qTone
@@ -525,6 +538,12 @@ function clearPlace() {
   loadMedia()
 }
 
+function clearPerson() {
+  filterPersonId.value = ''
+  filterPersonName.value = ''
+  loadMedia()
+}
+
 const TONE_LABEL = { positive: '积极', neutral: '平静', negative: '低落', mixed: '复杂' }
 function toneText(name) {
   return TONE_LABEL[name] || name
@@ -546,6 +565,8 @@ async function resetFilters() {
   filterYear.value = ''
   filterMonth.value = ''
   filterPlace.value = ''
+  filterPersonId.value = ''
+  filterPersonName.value = ''
   aiTag.value = ''
   sceneCategory.value = ''
   emotionalTone.value = ''
@@ -572,6 +593,7 @@ async function loadMedia(reset = true) {
       year: filterYear.value || undefined,
       month: filterMonth.value || undefined,
       place: filterPlace.value || undefined,
+      personId: filterPersonId.value || undefined,
       aiTag: aiTag.value || undefined,
       sceneCategory: sceneCategory.value || undefined,
       emotionalTone: emotionalTone.value || undefined,

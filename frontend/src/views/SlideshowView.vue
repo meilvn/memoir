@@ -89,6 +89,8 @@
             <option value="otd">历史上的今天</option>
             <option v-if="albumId" value="album">当前相册</option>
             <option v-if="yearParam" value="year">{{ yearParam }} 年回忆</option>
+            <option v-if="personId" value="person">当前家人</option>
+            <option v-if="milestoneId" value="milestone">当前纪念日</option>
           </select>
 
           <select
@@ -210,7 +212,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from 'vue-toastification'
-import { mediaApi, notesApi, albumsApi } from '@/api'
+import { mediaApi, notesApi, albumsApi, peopleApi, milestonesApi } from '@/api'
 import { useMediaStore } from '@/stores/media'
 import { useSettingsStore } from '@/stores/settings'
 import { prefetchSignedUrls } from '@/composables/useSignedUrl'
@@ -232,6 +234,10 @@ const intervalSec = ref(Number(route.query.interval) || 8)
 const source = ref(String(route.query.source || 'favorites'))
 const albumId = ref(String(route.query.albumId || ''))
 const albumName = ref('')
+const personId = ref(String(route.query.personId || ''))
+const personName = ref('')
+const milestoneId = ref(String(route.query.milestoneId || ''))
+const milestoneTitle = ref('')
 const yearParam = ref(route.query.year ? Number(route.query.year) : null)
 
 const hudVisible = ref(true)
@@ -276,6 +282,8 @@ const currentCaption = computed(() => {
 
 const sourceTitle = computed(() => {
   if (source.value === 'album') return albumName.value ? `相册 · ${albumName.value}` : '相册放映'
+  if (source.value === 'person') return personName.value ? `家人 · ${personName.value}` : '家人照片放映'
+  if (source.value === 'milestone') return milestoneTitle.value ? `纪念日 · ${milestoneTitle.value}` : '纪念日放映'
   if (source.value === 'year' && yearParam.value) return `${yearParam.value} 年度回忆`
   if (source.value === 'otd') return '历史上的今天'
   if (source.value === 'all') return '全部家庭回忆'
@@ -344,6 +352,14 @@ async function loadSlides() {
       ])
       albumName.value = al?.name || ''
       list = res?.items || []
+    } else if (source.value === 'person' && personId.value) {
+      const res = await peopleApi.getOne(personId.value)
+      personName.value = res?.person?.name || '家人'
+      list = (res?.items || []).filter((m) => m.mediaType === 'PHOTO')
+    } else if (source.value === 'milestone' && milestoneId.value) {
+      const res = await milestonesApi.findMedia(milestoneId.value)
+      milestoneTitle.value = res?.milestone?.title || '纪念日'
+      list = (res?.items || []).filter((m) => m.mediaType === 'PHOTO')
     } else if (source.value === 'year' && yearParam.value) {
       const res = await mediaApi.findAll({ year: yearParam.value, mediaType: 'PHOTO', limit: 200 })
       list = res?.items || []

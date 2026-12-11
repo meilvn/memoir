@@ -9,4 +9,8 @@ export class ExportMediaDto {
   @IsOptional()
   @IsUUID('4')
   albumId?: string
+
+  @IsOptional()
+  @IsUUID('all')
+  personId?: string
 }

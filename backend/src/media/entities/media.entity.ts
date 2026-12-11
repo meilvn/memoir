@@ -124,6 +124,10 @@ export class Media {
   @Column({ name: 'deleted_at', type: 'datetime', nullable: true })
   deletedAt: Date | null
 
+  /** 本地离线人脸扫描时间：非空表示已完成扫描（含 0 人脸的风景照），支持增量扫描 */
+  @Column({ name: 'face_scanned_at', type: 'datetime', nullable: true })
+  faceScannedAt: Date | null
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date
 
