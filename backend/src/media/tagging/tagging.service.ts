@@ -5,6 +5,7 @@ import { join } from 'path'
 import { Media } from '@media/entities/media.entity'
 import { ScopeUser, canMutate } from '@common/family-scope'
 import { resolveDataDir } from '@common/utils/data-dir'
+import { findNearestChinaCity } from '@common/utils/china-cities'
 import { VisionProvider, TagInput, TagResult } from './tag-result'
 import { OllamaProvider } from './providers/ollama.provider'
 import { PyimgtagProvider } from './providers/pyimgtag.provider'
@@ -73,7 +74,7 @@ export class TaggingService {
 
     try {
       const result = await this.provider.tag(input)
-      const location = this.mergeLocation(media.exifData, result)
+      const location = this.mergeLocation(media.exifData, result, media.location)
 
       await this.mediaRepository.update(mediaId, {
         tagStatus: 'DONE',
@@ -90,11 +91,16 @@ export class TaggingService {
     }
   }
 
-  /** 地点只信任 EXIF GPS；模型不负责猜城市。经纬度解析做兼容，城市名以 provider 结果为准 */
-  private mergeLocation(exif: Record<string, any> | null, result: TagResult) {
+  /** 合并地点：保留上传时 GPS 自动识别或用户手动补录的地点，不让模型空值覆盖已有城市 */
+  private mergeLocation(
+    exif: Record<string, any> | null,
+    result: TagResult,
+    existing?: Record<string, any> | null,
+  ) {
     const loc = result.location || {}
-    let lat = loc.lat ?? null
-    let lon = loc.lon ?? null
+    const prev = existing || {}
+    let lat = loc.lat ?? prev.lat ?? null
+    let lon = loc.lon ?? prev.lon ?? null
 
     if (exif) {
       if (lat == null && exif.GPSLatitude != null) lat = Number(exif.GPSLatitude)
@@ -103,10 +109,20 @@ export class TaggingService {
       if (lon == null && exif.longitude != null) lon = Number(exif.longitude)
     }
 
-    if (!loc.city && !loc.country && lat == null && lon == null) return null
+    let city = loc.city || prev.city || null
+    let country = loc.country || prev.country || null
+    if (!city && Number.isFinite(lat) && Number.isFinite(lon)) {
+      const matched = findNearestChinaCity(lat, lon, 150)
+      if (matched) {
+        city = matched.name
+        if (!country) country = '中国'
+      }
+    }
+
+    if (!city && !country && lat == null && lon == null) return null
     return {
-      city: loc.city ?? null,
-      country: loc.country ?? null,
+      city,
+      country,
       lat: Number.isFinite(lat) ? lat : null,
       lon: Number.isFinite(lon) ? lon : null,
     }

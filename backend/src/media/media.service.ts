@@ -30,7 +30,12 @@ import {
 import { TaggingService } from '@media/tagging/tagging.service'
 import { ConcurrencyLimit } from '@common/security/concurrency-limit'
 import { buildZipBuffer, ZipEntryInput } from '@common/utils/zip-builder'
-import { lookupChinaCity, normalizeCityKey, isChinaLocation } from '@common/utils/china-cities'
+import {
+  lookupChinaCity,
+  normalizeCityKey,
+  isChinaLocation,
+  findNearestChinaCity,
+} from '@common/utils/china-cities'
 import { inferTakenAtFromFilename, parseLastModified } from '@common/utils/media-date'
 import {
   ScopeUser,
@@ -139,6 +144,8 @@ export class MediaService {
     let height = 0
     let duration: number | null = null
     let videoCreationTime: Date | null = null
+    let gpsLat: number | null = null
+    let gpsLon: number | null = null
     let exifData: Record<string, any> = {}
     let takenAt: Date | null = null
 
@@ -151,11 +158,16 @@ export class MediaService {
       // video or unsupported
     }
 
-    // Video: get duration & creation_time via ffprobe
+    // Video: get duration, creation_time & ISO6709 GPS via ffprobe
     if (video) {
-      const probe = await new Promise<{ duration: number; creationTime: Date | null }>((resolve) => {
+      const probe = await new Promise<{
+        duration: number
+        creationTime: Date | null
+        lat: number | null
+        lon: number | null
+      }>((resolve) => {
         ffprobe(tmpPath, (err, info) => {
-          if (err) return resolve({ duration: 0, creationTime: null })
+          if (err) return resolve({ duration: 0, creationTime: null, lat: null, lon: null })
           const fmt: any = (info as any)?.format || {}
           const rawTag =
             fmt?.tags?.creation_time ||
@@ -166,14 +178,29 @@ export class MediaService {
             parsedTag && !Number.isNaN(parsedTag.getTime()) && parsedTag.getFullYear() >= 1970
               ? parsedTag
               : null
+
+          const rawLoc = String(
+            fmt?.tags?.['com.apple.quicktime.location.ISO6709'] ||
+              fmt?.tags?.location ||
+              fmt?.tags?.['location-eng'] ||
+              '',
+          )
+          const locMatch = rawLoc.match(/^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)/)
+          const lat = locMatch ? Number(locMatch[1]) : null
+          const lon = locMatch ? Number(locMatch[2]) : null
+
           resolve({
             duration: Math.round(fmt?.duration || 0),
             creationTime: validTag,
+            lat: lat !== null && Number.isFinite(lat) ? lat : null,
+            lon: lon !== null && Number.isFinite(lon) ? lon : null,
           })
         })
       })
       duration = probe.duration
       videoCreationTime = probe.creationTime
+      gpsLat = probe.lat
+      gpsLon = probe.lon
     }
 
     // 4 级拍摄日期兜底：EXIF -> 视频 creation_time -> 文件名/微信时间戳 -> 文件 lastModified -> 当前时间
@@ -189,6 +216,40 @@ export class MediaService {
       }
     } catch {
       // no exif
+    }
+
+    // 读取照片 EXIF GPS（自动处理南北纬/东西经符号），离线匹配中国城市点亮 3D 地图
+    if (!video) {
+      try {
+        const gps = await exifr.gps(tmpPath)
+        if (
+          gps &&
+          typeof gps.latitude === 'number' &&
+          typeof gps.longitude === 'number' &&
+          Number.isFinite(gps.latitude) &&
+          Number.isFinite(gps.longitude)
+        ) {
+          gpsLat = gps.latitude
+          gpsLon = gps.longitude
+        }
+      } catch {
+        // no gps
+      }
+    }
+
+    let initialLocation: Record<string, any> | null = null
+    if (
+      gpsLat !== null &&
+      gpsLon !== null &&
+      Math.abs(gpsLat) <= 90 &&
+      Math.abs(gpsLon) <= 180 &&
+      !(gpsLat === 0 && gpsLon === 0)
+    ) {
+      exifData = { ...exifData, latitude: gpsLat, longitude: gpsLon }
+      const matchedCity = findNearestChinaCity(gpsLat, gpsLon, 150)
+      initialLocation = matchedCity
+        ? { city: matchedCity.name, country: '中国', lat: gpsLat, lon: gpsLon }
+        : { lat: gpsLat, lon: gpsLon }
     }
     if (!takenAt && videoCreationTime) takenAt = videoCreationTime
     if (!takenAt) takenAt = inferTakenAtFromFilename(file.originalname)
@@ -265,6 +326,7 @@ export class MediaService {
       month: Number(month),
       day: Number(day),
       exifData,
+      ...(initialLocation ? { location: initialLocation } : {}),
       uploadedBy,
       contentHash,
       // 有组则组内共享，无组则仅自己可见

@@ -193,3 +193,46 @@ export function isChinaLocation(
   }
   return false
 }
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+/**
+ * 根据照片/视频自带的 GPS 经纬度，离线匹配最近的中国城市（默认 150 公里半径，
+ * 覆盖郊区景点与机场，同时避免把海外城市误判进国内）。
+ */
+export function findNearestChinaCity(
+  lat?: number | null,
+  lon?: number | null,
+  maxDistanceKm = 150,
+): ChinaCityInfo | null {
+  if (
+    typeof lat !== 'number' ||
+    typeof lon !== 'number' ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon)
+  ) {
+    return null
+  }
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180 || (lat === 0 && lon === 0)) {
+    return null
+  }
+
+  let best: ChinaCityInfo | null = null
+  let bestDist = Infinity
+  for (const city of CHINA_CITIES) {
+    const dist = haversineKm(lat, lon, city.lat, city.lon)
+    if (dist < bestDist) {
+      bestDist = dist
+      best = city
+    }
+  }
+  return best && bestDist <= maxDistanceKm ? best : null
+}

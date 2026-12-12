@@ -13,7 +13,7 @@ import { FamilyMember } from '@families/entities/family-member.entity'
 import { OperationLog } from '@logs/operation-log.entity'
 import { MediaService } from '@media/media.service'
 import { inferTakenAtFromFilename, parseLastModified } from '@common/utils/media-date'
-import { lookupChinaCity } from '@common/utils/china-cities'
+import { lookupChinaCity, findNearestChinaCity } from '@common/utils/china-cities'
 
 describe('V3-C1：老照片日期兜底、单张/批量补录与 3D 地图足迹聚合', () => {
   let ds: DataSource
@@ -66,6 +66,21 @@ describe('V3-C1：老照片日期兜底、单张/批量补录与 3D 地图足迹
 
     const lm = parseLastModified(String(Date.UTC(2021, 9, 1)), now)
     expect(lm?.getUTCFullYear()).toBe(2021)
+  })
+
+  it('findNearestChinaCity 根据 GPS 经纬度离线匹配最近的中国城市，并排除海外坐标', () => {
+    // 八达岭长城（北京延庆）
+    expect(findNearestChinaCity(40.3598, 116.0199)?.name).toBe('北京')
+    // 西湖雷峰塔（杭州）
+    expect(findNearestChinaCity(30.231, 120.148)?.name).toBe('杭州')
+    // 布达拉宫（拉萨）
+    expect(findNearestChinaCity(29.655, 91.118)?.name).toBe('拉萨')
+    // 亚龙湾（三亚）
+    expect(findNearestChinaCity(18.201, 109.635)?.name).toBe('三亚')
+    // 东京（海外坐标不应误匹配国内城市）
+    expect(findNearestChinaCity(35.6762, 139.6503)).toBeNull()
+    // 异常 (0, 0) 坐标
+    expect(findNearestChinaCity(0, 0)).toBeNull()
   })
 
   it('updateMetadata 与 batchUpdateMetadata 同步重算年月日并自动匹配中国城市坐标，拦截越权修改', async () => {
