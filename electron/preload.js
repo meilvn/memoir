@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   close: () => ipcRenderer.send('window:close'),
   getPrefs: () => ipcRenderer.invoke('desktop:get-prefs'),
   setPrefs: (partial) => ipcRenderer.invoke('desktop:set-prefs', partial),
+  getLanInfo: () => ipcRenderer.invoke('desktop:get-lan-info'),
+  openExternal: (url) => ipcRenderer.invoke('desktop:open-external', url),
   notifyOnThisDay: (payload) => ipcRenderer.invoke('desktop:notify-otd', payload),
   pickMediaFolder: () => ipcRenderer.invoke('desktop:pick-media-folder'),
   readPickedFile: (filePath) => ipcRenderer.invoke('desktop:read-media-file', filePath),

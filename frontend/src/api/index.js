@@ -25,9 +25,11 @@ function resolveApiBase() {
 
   if (typeof window === 'undefined') return ''
 
-  const { protocol, hostname } = window.location
+  const { protocol, hostname, port } = window.location
   // 前后端同域部署（Nginx 反代 /api）时，留空即可走相对路径
   if (import.meta.env.VITE_API_SAME_ORIGIN === 'true') return ''
+  // 桌面端内置单端口局域网共享（手机/本机浏览器访问非 Vite 开发端口）：统一走同源 /api 代理
+  if (import.meta.env.PROD && port !== '5173' && port !== '5174') return '/api'
 
   return `${protocol}//${hostname}:${API_PORT}`
 }

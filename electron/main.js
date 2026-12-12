@@ -31,7 +31,55 @@ const MEDIA_EXT_MIME = {
 const DEFAULT_PREFS = {
   minimizeToTray: true,
   onThisDayNotify: true,
+  lanShare: true,
   lastNotifiedDate: '',
+}
+
+const DEFAULT_WEB_PORT = 8088
+
+async function ensureStaticServer(lanEnabled) {
+  if (isDev) return null
+  const host = lanEnabled ? '0.0.0.0' : '127.0.0.1'
+  if (staticHandle) {
+    if (staticHandle.host === host) return staticHandle
+    const prevPort = staticHandle.port
+    await staticHandle.close().catch(() => {})
+    staticHandle = null
+    staticHandle = await staticServer.startStaticServer(paths.frontendDist(), {
+      host,
+      preferredPort: prevPort || DEFAULT_WEB_PORT,
+      getBackendBase: () => backend.getApiBase(),
+    })
+    return staticHandle
+  }
+  staticHandle = await staticServer.startStaticServer(paths.frontendDist(), {
+    host,
+    preferredPort: DEFAULT_WEB_PORT,
+    getBackendBase: () => backend.getApiBase(),
+  })
+  return staticHandle
+}
+
+function buildLanInfo() {
+  const prefs = loadPrefs()
+  if (isDev) {
+    return {
+      enabled: Boolean(prefs.lanShare),
+      isDev: true,
+      port: 5173,
+      localUrl: 'http://localhost:5173',
+      lanUrls: prefs.lanShare ? staticServer.getLanUrls(5173) : [],
+    }
+  }
+  const port = staticHandle?.port || DEFAULT_WEB_PORT
+  const enabled = Boolean(prefs.lanShare && staticHandle?.host === '0.0.0.0')
+  return {
+    enabled,
+    isDev: false,
+    port,
+    localUrl: `http://localhost:${port}`,
+    lanUrls: enabled ? staticServer.getLanUrls(port) : [],
+  }
 }
 
 function prefsFilePath() {
@@ -91,10 +139,17 @@ function createTray() {
   tray.setToolTip('家庭回忆录')
   const menu = Menu.buildFromTemplate([
     { label: '打开家庭回忆录', click: () => showAndFocusWindow() },
+    {
+      label: '在浏览器中打开',
+      click: () => {
+        const info = buildLanInfo()
+        shell.openExternal(info.localUrl)
+      },
+    },
     { type: 'separator' },
     { label: '上传回忆', click: () => showAndFocusWindow('/upload') },
+    { label: '3D 旅行地图', click: () => showAndFocusWindow('/travel-map') },
     { label: '年度回忆报告', click: () => showAndFocusWindow('/year-review') },
-    { label: '家庭足迹', click: () => showAndFocusWindow('/places') },
     { label: '回忆画廊', click: () => showAndFocusWindow('/gallery') },
     { type: 'separator' },
     {
@@ -178,9 +233,9 @@ async function createWindow() {
     await win.loadURL('http://localhost:5173')
     win.webContents.openDevTools({ mode: 'detach' })
   } else {
-    // 走本机静态服务而不是 file://：保证资源路径、SPA 路由刷新和离线人脸模型都能加载
+    // 走本机静态服务而不是 file://：保证资源路径、SPA 路由刷新和离线模型加载，并支持局域网同端口访问
     if (!staticHandle) {
-      staticHandle = await staticServer.startStaticServer(paths.frontendDist())
+      await ensureStaticServer(Boolean(loadPrefs().lanShare))
     }
     await win.loadURL(staticHandle.origin)
   }
@@ -198,16 +253,33 @@ ipcMain.on('window:close', () => win && win.close())
 
 // 桌面端偏好读取与保存
 ipcMain.handle('desktop:get-prefs', () => {
-  const { minimizeToTray, onThisDayNotify } = loadPrefs()
-  return { minimizeToTray, onThisDayNotify }
+  const { minimizeToTray, onThisDayNotify, lanShare } = loadPrefs()
+  return { minimizeToTray, onThisDayNotify, lanShare }
 })
 
-ipcMain.handle('desktop:set-prefs', (_event, partial) => {
+ipcMain.handle('desktop:set-prefs', async (_event, partial) => {
+  const prev = loadPrefs()
   const allowed = {}
   if (typeof partial?.minimizeToTray === 'boolean') allowed.minimizeToTray = partial.minimizeToTray
   if (typeof partial?.onThisDayNotify === 'boolean') allowed.onThisDayNotify = partial.onThisDayNotify
+  if (typeof partial?.lanShare === 'boolean') allowed.lanShare = partial.lanShare
   const saved = savePrefs(allowed)
-  return { minimizeToTray: saved.minimizeToTray, onThisDayNotify: saved.onThisDayNotify }
+  if (!isDev && typeof allowed.lanShare === 'boolean' && allowed.lanShare !== prev.lanShare) {
+    await ensureStaticServer(saved.lanShare)
+  }
+  return {
+    minimizeToTray: saved.minimizeToTray,
+    onThisDayNotify: saved.onThisDayNotify,
+    lanShare: saved.lanShare,
+  }
+})
+
+ipcMain.handle('desktop:get-lan-info', () => buildLanInfo())
+
+ipcMain.handle('desktop:open-external', (_event, url) => {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+    return shell.openExternal(url)
+  }
 })
 
 // 每日「历史上的今天」系统通知（每天最多提醒一次）
@@ -286,7 +358,7 @@ app.whenReady().then(async () => {
 
   if (!isDev) {
     try {
-      staticHandle = await staticServer.startStaticServer(paths.frontendDist())
+      await ensureStaticServer(Boolean(loadPrefs().lanShare))
     } catch (err) {
       console.error('前端静态服务启动失败：', err)
       dialog.showErrorBox('启动失败', `无法加载应用界面：${err?.message || err}`)

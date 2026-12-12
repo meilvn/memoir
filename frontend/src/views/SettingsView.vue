@@ -416,6 +416,44 @@
             <span class="toggle-slider"></span>
           </label>
         </div>
+        <div class="setting-item">
+          <div class="setting-info">
+            <p class="setting-label">局域网家庭共享（手机 / 浏览器访问）</p>
+            <p class="setting-desc">开启后，本机浏览器以及同一 Wi-Fi 下的手机、平板、电视都能直接打开相册并上传照片</p>
+          </div>
+          <label class="toggle">
+            <input v-model="desktopPrefs.lanShare" type="checkbox" @change="saveDesktopPrefs" />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+        <div v-if="lanInfo.localUrl" class="lan-panel">
+          <div class="lan-row">
+            <span class="lan-label">本机浏览器</span>
+            <code class="lan-url">{{ lanInfo.localUrl }}</code>
+            <div class="lan-actions">
+              <button type="button" class="btn btn-ghost btn-sm" @click="openLanUrl(lanInfo.localUrl)">打开</button>
+              <button type="button" class="btn btn-ghost btn-sm" @click="copyLanUrl(lanInfo.localUrl)">复制</button>
+            </div>
+          </div>
+          <template v-if="lanInfo.enabled">
+            <div v-for="url in lanInfo.lanUrls" :key="url" class="lan-row">
+              <span class="lan-label">手机 / 局域网</span>
+              <code class="lan-url">{{ url }}</code>
+              <div class="lan-actions">
+                <button type="button" class="btn btn-ghost btn-sm" @click="copyLanUrl(url)">复制</button>
+              </div>
+            </div>
+            <p v-if="!lanInfo.lanUrls.length" class="lan-hint">
+              暂未检测到局域网 IP，请确认电脑已连接 Wi-Fi 或网线，然后重新开关一次局域网共享。
+            </p>
+            <p v-else class="lan-hint">
+              手机连同一个 Wi-Fi 后，在浏览器输入上方地址即可看图、传图。首次开启如弹出 Windows 防火墙提示，请勾选「专用网络」并允许访问。
+            </p>
+          </template>
+          <p v-else class="lan-hint">
+            已关闭局域网共享，目前仅限这台电脑自己访问。
+          </p>
+        </div>
       </div>
     </section>
 
@@ -482,7 +520,8 @@ const themeOptions = [
 ]
 const exportingAll = ref(false)
 const isElectron = Boolean(typeof window !== 'undefined' && window.electronAPI?.isElectron)
-const desktopPrefs = ref({ minimizeToTray: true, onThisDayNotify: true })
+const desktopPrefs = ref({ minimizeToTray: true, onThisDayNotify: true, lanShare: true })
+const lanInfo = ref({ enabled: false, port: 8088, localUrl: '', lanUrls: [] })
 
 // ===== 数据健康与本地快照（管理员） =====
 const isAdmin = computed(() => authStore.user?.role === 'ADMIN')
@@ -631,6 +670,36 @@ async function openDataFolder() {
   if (!res?.opened) toast.error(res?.error || '打开文件夹失败')
 }
 
+async function loadLanInfo() {
+  if (!isElectron || !window.electronAPI?.getLanInfo) return
+  try {
+    const info = await window.electronAPI.getLanInfo()
+    if (info) lanInfo.value = { enabled: false, port: 8088, localUrl: '', lanUrls: [], ...info }
+  } catch {
+    // ignore
+  }
+}
+
+async function copyLanUrl(url) {
+  if (!url) return
+  try {
+    await navigator.clipboard.writeText(url)
+    toast.success('访问地址已复制')
+  } catch {
+    toast.error('复制失败，请手动选中复制')
+  }
+}
+
+async function openLanUrl(url) {
+  if (!url) return
+  if (isElectron && window.electronAPI?.openExternal) {
+    const res = await window.electronAPI.openExternal(url)
+    if (!res?.opened) toast.error('打开浏览器失败')
+    return
+  }
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
 async function loadDesktopPrefs() {
   if (!isElectron || !window.electronAPI?.getPrefs) return
   try {
@@ -639,6 +708,7 @@ async function loadDesktopPrefs() {
   } catch {
     // ignore
   }
+  await loadLanInfo()
 }
 
 async function saveDesktopPrefs() {
@@ -646,6 +716,7 @@ async function saveDesktopPrefs() {
   try {
     const res = await window.electronAPI.setPrefs({ ...desktopPrefs.value })
     if (res) desktopPrefs.value = { ...desktopPrefs.value, ...res }
+    await loadLanInfo()
     toast.success('桌面端偏好已保存')
   } catch {
     toast.error('保存桌面端偏好失败')
@@ -1692,5 +1763,54 @@ function handleLogout() {
   .health-messages {
     margin: 0 $space-4 $space-3;
   }
+}
+
+/* 桌面端局域网共享地址面板 */
+.lan-panel {
+  margin: 0 $space-5 $space-4;
+  padding: $space-3 $space-4;
+  border-radius: $radius-md;
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.025));
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lan-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lan-label {
+  font-size: $text-xs;
+  color: var(--text-secondary);
+  min-width: 82px;
+  flex-shrink: 0;
+}
+
+.lan-url {
+  flex: 1;
+  min-width: 160px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: $text-sm;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+.lan-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lan-hint {
+  margin: 4px 0 0;
+  font-size: $text-xs;
+  line-height: 1.5;
+  color: var(--text-muted);
 }
 </style>
