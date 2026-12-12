@@ -15,6 +15,35 @@ import { randomUUID, createHash } from 'crypto'
 import sharp from 'sharp'
 import exifr from 'exifr'
 import ffmpeg, { ffprobe } from 'fluent-ffmpeg'
+
+// 优先使用随安装包内置的 ffmpeg / ffprobe 可执行文件（免装系统依赖），缺失时自动回退系统 PATH
+function configureBundledFfmpeg() {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const bundledFfmpeg: string | null = require('ffmpeg-static')
+    const resolved = typeof bundledFfmpeg === 'string'
+      ? bundledFfmpeg.replace('app.asar', 'app.asar.unpacked')
+      : ''
+    if (resolved && existsSync(resolved)) {
+      ffmpeg.setFfmpegPath(resolved)
+    }
+  } catch {
+    // 未安装 ffmpeg-static 时回退系统 PATH
+  }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const bundledFfprobe: { path?: string } | null = require('ffprobe-static')
+    const resolved = typeof bundledFfprobe?.path === 'string'
+      ? bundledFfprobe.path.replace('app.asar', 'app.asar.unpacked')
+      : ''
+    if (resolved && existsSync(resolved)) {
+      ffmpeg.setFfprobePath(resolved)
+    }
+  } catch {
+    // 未安装 ffprobe-static 时回退系统 PATH
+  }
+}
+configureBundledFfmpeg()
 import { Media } from '@media/entities/media.entity'
 import { Album } from '@albums/entities/album.entity'
 import { AlbumMedia } from '@albums/entities/album-media.entity'

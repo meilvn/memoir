@@ -43,7 +43,9 @@
     "asarUnpack": [
       "backend/node_modules/better-sqlite3",
       "backend/node_modules/sqlite3",
-      "backend/node_modules/sharp"
+      "backend/node_modules/sharp",
+      "backend/node_modules/ffmpeg-static",
+      "backend/node_modules/ffprobe-static"
     ],
     "win": {
       "target": "nsis",
