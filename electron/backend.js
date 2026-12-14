@@ -9,6 +9,45 @@ const paths = require('./paths')
 
 let child = null
 let apiBase = ''
+let logStream = null
+
+const MAX_LOG_BYTES = 5 * 1024 * 1024 // 5 MB 自动轮转，防止日志无限膨胀
+
+function openBackendLogStream(dir) {
+  try {
+    const logDir = path.join(dir, 'logs')
+    fs.mkdirSync(logDir, { recursive: true })
+    const logPath = path.join(logDir, 'backend.log')
+    try {
+      const st = fs.statSync(logPath)
+      if (st.size > MAX_LOG_BYTES) {
+        const prevPath = path.join(logDir, 'backend.prev.log')
+        try { fs.unlinkSync(prevPath) } catch {}
+        fs.renameSync(logPath, prevPath)
+      }
+    } catch {
+      // 首次创建日志
+    }
+    const stream = fs.createWriteStream(logPath, { flags: 'a' })
+    stream.write(`\n===== Backend start ${new Date().toISOString()} =====\n`)
+    return stream
+  } catch {
+    return null
+  }
+}
+
+function appendLog(level, text) {
+  if (!logStream || !text) return
+  try {
+    const ts = new Date().toISOString()
+    const lines = String(text).replace(/\r\n/g, '\n').split('\n')
+    for (const line of lines) {
+      if (line.trim()) logStream.write(`[${ts}] [${level}] ${line}\n`)
+    }
+  } catch {
+    // 日志写入失败不影响主进程
+  }
+}
 
 /** 前端请求后端时使用的真实地址（端口为启动时自动分配的空闲端口） */
 function getApiBase() {
@@ -147,14 +186,23 @@ async function startBackend(options = {}) {
     windowsHide: true,
   })
 
+  logStream = openBackendLogStream(dir)
   let recentStderr = ''
-  child.stdout.on('data', (d) => console.log(`[backend] ${d.toString().trim()}`))
+  child.stdout.on('data', (d) => {
+    const text = d.toString()
+    appendLog('INFO', text)
+    console.log(`[backend] ${text.trim()}`)
+  })
   child.stderr.on('data', (d) => {
     const msg = d.toString()
     recentStderr = (recentStderr + msg).slice(-1000)
+    appendLog('ERROR', msg)
     console.error(`[backend] ${msg.trim()}`)
   })
-  child.on('exit', (code) => console.log(`[backend] 退出，code=${code}`))
+  child.on('exit', (code) => {
+    appendLog('INFO', `后端进程退出，code=${code}`)
+    console.log(`[backend] 退出，code=${code}`)
+  })
 
   try {
     await waitPort(port, child, () => recentStderr)
@@ -171,6 +219,10 @@ function stopBackend() {
   if (child) {
     child.kill()
     child = null
+  }
+  if (logStream) {
+    try { logStream.end() } catch {}
+    logStream = null
   }
   apiBase = ''
 }

@@ -425,13 +425,15 @@ onMounted(async () => {
   setupInfiniteScroll()
 })
 
-// KeepAlive 切回画廊时保留滚动位置与已加载列表；若换号或带了新筛选参数再重新拉取
+// KeepAlive 切回画廊时保留滚动位置与已加载列表；
+// 若换号、带了新筛选参数、本端刚上传/删除、或另一端（如手机）有新增照片，则自动刷新
 onActivated(async () => {
   const uid = authStore.user?.id || ''
   const nextQuery = serializeQuery(route.query)
   if (uid !== lastUserId) {
     lastUserId = uid
     savedScrollY = 0
+    mediaStore.clearGalleryDirty()
     await applyRouteQuery(route.query)
     await loadMedia(true)
     loadTags()
@@ -439,9 +441,30 @@ onActivated(async () => {
   }
   if (nextQuery !== lastAppliedQuery) {
     savedScrollY = 0
+    mediaStore.clearGalleryDirty()
     await applyRouteQuery(route.query)
     await loadMedia(true)
     return
+  }
+  if (mediaStore.galleryDirty) {
+    savedScrollY = 0
+    mediaStore.clearGalleryDirty()
+    await loadMedia(true)
+    loadTags()
+    return
+  }
+  // 轻量探针（仅查 1 条）：检测手机/其他端是否有新上传或删除，无变化时零闪烁保留滚动位置
+  try {
+    const probe = await mediaApi.findAll(buildQueryParams(1, 1))
+    const latestId = probe?.items?.[0]?.id || ''
+    const currentFirstId = items.value[0]?.id || ''
+    if (probe.total !== total.value || latestId !== currentFirstId) {
+      await loadMedia(true)
+      loadTags()
+      return
+    }
+  } catch {
+    // 探测失败时保留缓存列表，不打断浏览
   }
   mediaStore.items = items.value
   await nextTick()
@@ -581,28 +604,33 @@ async function resetFilters() {
   await loadMedia(true)
 }
 
+function buildQueryParams(page = 1, limit = 18) {
+  const params = {
+    mediaType: filterType.value || undefined,
+    favorite: filterFav.value || undefined,
+    keyword: keyword.value.trim() || undefined,
+    tag: activeTag.value || undefined,
+    year: filterYear.value || undefined,
+    month: filterMonth.value || undefined,
+    place: filterPlace.value || undefined,
+    personId: filterPersonId.value || undefined,
+    aiTag: aiTag.value || undefined,
+    sceneCategory: sceneCategory.value || undefined,
+    emotionalTone: emotionalTone.value || undefined,
+    sortBy: sortBy.value,
+    page,
+    limit,
+  }
+  if (dateRange.value.start) params.startDate = dateRange.value.start
+  if (dateRange.value.end) params.endDate = dateRange.value.end
+  return params
+}
+
 async function loadMedia(reset = true) {
   loading.value = true
   try {
     currentPage.value = reset ? 1 : currentPage.value + 1
-    const params = {
-      mediaType: filterType.value || undefined,
-      favorite: filterFav.value || undefined,
-      keyword: keyword.value.trim() || undefined,
-      tag: activeTag.value || undefined,
-      year: filterYear.value || undefined,
-      month: filterMonth.value || undefined,
-      place: filterPlace.value || undefined,
-      personId: filterPersonId.value || undefined,
-      aiTag: aiTag.value || undefined,
-      sceneCategory: sceneCategory.value || undefined,
-      emotionalTone: emotionalTone.value || undefined,
-      sortBy: sortBy.value,
-      page: currentPage.value,
-      limit: 100,
-    }
-    if (dateRange.value.start) params.startDate = dateRange.value.start
-    if (dateRange.value.end) params.endDate = dateRange.value.end
+    const params = buildQueryParams(currentPage.value, 18)
     const data = await mediaApi.findAll(params)
     if (reset) {
       items.value = data.items
@@ -614,8 +642,13 @@ async function loadMedia(reset = true) {
     mediaStore.items = items.value
     total.value = data.total
     hasMore.value = items.value.length < total.value
-    // 签名 URL 改为 5 分钟短票，批量预热后再渲染，避免逐张请求
-    await mediaStore.prefetchUrls(data.items, ['thumbnailPath', 'originalPath'])
+    // 只预热卡片实际使用的小档缩略图；原图路径等开灯箱/详情时再按需签名，避免白签原图
+    const thumbPaths = data.items.flatMap((m) => [
+      m.thumbnails?.s200,
+      m.thumbnails?.s400,
+      m.thumbnailPath,
+    ].filter(Boolean))
+    await mediaStore.prefetchUrls(thumbPaths.map((p) => ({ p })), ['p'])
   } catch {
     toast.error('加载失败')
   } finally {
@@ -623,7 +656,7 @@ async function loadMedia(reset = true) {
   }
 }
 
-const MEDIA_FILE_EXT = /\.(jpe?g|png|gif|webp|bmp|mp4|mov|mkv|webm|avi|m4v)$/i
+const MEDIA_FILE_EXT = /\.(jpe?g|png|gif|webp|bmp|heic|heif|mp4|mov|mkv|webm|avi|m4v)$/i
 
 function isMediaFile(file) {
   const t = file?.type || ''
@@ -660,8 +693,13 @@ async function onPageDrop(e) {
 }
 
 async function uploadFilesBatch(fileList) {
-  const files = Array.from(fileList || []).filter(isMediaFile)
-  if (!files.length) return
+  const raw = Array.from(fileList || [])
+  if (!raw.length) return
+  const files = raw.filter(isMediaFile)
+  if (!files.length) {
+    toast.warning('未识别到可上传的图片或视频格式')
+    return
+  }
   let ok = 0
   let dup = 0
   let fail = 0
@@ -674,12 +712,27 @@ async function uploadFilesBatch(fileList) {
         await mediaStore.uploadMedia(file)
         ok++
       } catch (err) {
-        if (err?.response?.status === 409) dup++
-        else fail++
+        const status = err?.response?.status
+        if (status === 409) {
+          dup++
+        } else if (!status || status >= 500 || status === 429) {
+          // 网络抖动自动重试 1 次
+          try {
+            await new Promise((r) => setTimeout(r, 1000))
+            await mediaStore.uploadMedia(file)
+            ok++
+          } catch (retryErr) {
+            if (retryErr?.response?.status === 409) dup++
+            else fail++
+          }
+        } else {
+          fail++
+        }
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(3, files.length) }, () => worker()))
+  // 控制为 2 并发，兼顾手机端 Safari 连接数与台式机处理速度
+  await Promise.all(Array.from({ length: Math.min(2, files.length) }, () => worker()))
   if (ok) {
     toast.success(`成功上传 ${ok} 个回忆`)
     celebrateMascot('upload')
@@ -689,10 +742,16 @@ async function uploadFilesBatch(fileList) {
   await loadMedia(true)
 }
 
-async function handleUpload(e) {
-  const files = e.target.files
-  if (!files?.length) return
-  await uploadFilesBatch(files)
+async function handleUpload(eOrFiles) {
+  let picked = []
+  if (Array.isArray(eOrFiles)) {
+    picked = eOrFiles
+  } else if (eOrFiles?.target?.files) {
+    picked = Array.from(eOrFiles.target.files)
+    eOrFiles.target.value = ''
+  }
+  if (!picked.length) return
+  await uploadFilesBatch(picked)
 }
 
 function openLightbox(i) {

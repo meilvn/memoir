@@ -7,6 +7,11 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
 export default defineConfig({
   plugins: [vue()],
+  build: {
+    // Windows 上偶发外部进程占用 dist 目录导致 rmdir 报 EBUSY；
+    // 不强制清空旧产物，新构建按文件名哈希覆盖写入，避免打包被目录锁卡死。
+    emptyOutDir: false,
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

@@ -6,7 +6,10 @@
         <h1 class="page-title serif">中国旅行足迹</h1>
         <p class="page-sub">
           <template v-if="chinaPlaces.length">
-            已点亮 <strong>{{ chinaPlaces.length }}</strong> 座城市、<strong>{{ visitedProvinceCount }}</strong> 个省级行政区，共记录 <strong>{{ totalChinaMedia }}</strong> 份旅行照片与视频
+            <template v-if="selectedYear"><strong>{{ selectedYear }} 年</strong>共</template><template v-else>已</template>点亮 <strong>{{ chinaPlaces.length }}</strong> 座城市、<strong>{{ visitedProvinceCount }}</strong> 个省级行政区，共记录 <strong>{{ totalChinaMedia }}</strong> 份旅行照片与视频
+          </template>
+          <template v-else-if="selectedYear && !loading">
+            {{ selectedYear }} 年暂无已点亮的中国旅行城市
           </template>
           <template v-else>
             在 3D 中国地图上点亮走过的城市，点击城市标点即可重温旅途中的照片与视频
@@ -25,6 +28,36 @@
         </router-link>
       </div>
     </header>
+
+    <!-- 按年份筛选旅游轨迹 -->
+    <div v-if="availableYears.length" class="year-filter-bar" role="tablist" aria-label="按年份筛选旅行轨迹">
+      <span class="year-filter-label">
+        <AppIcon name="calendar" :size="13" />
+        <span>轨迹年份</span>
+      </span>
+      <div class="year-pills">
+        <button
+          type="button"
+          class="year-pill"
+          :class="{ active: selectedYear === null }"
+          :disabled="switchingYear"
+          @click="selectYear(null)"
+        >
+          全部年份
+        </button>
+        <button
+          v-for="y in availableYears"
+          :key="y"
+          type="button"
+          class="year-pill"
+          :class="{ active: selectedYear === y }"
+          :disabled="switchingYear"
+          @click="selectYear(y)"
+        >
+          {{ y }} 年
+        </button>
+      </div>
+    </div>
 
     <!-- 核心 3D 中国地图 -->
     <section class="map-stage-section">
@@ -83,6 +116,12 @@
               <span class="city-enter">进入 →</span>
             </div>
             <p class="city-span">{{ formatSpan(p.earliestAt, p.latestAt) }}</p>
+            <div v-if="p.districts?.length" class="city-districts">
+              <span v-for="d in p.districts.slice(0, 3)" :key="d.name" class="city-district-tag">
+                {{ d.name }} ({{ d.count }})
+              </span>
+              <span v-if="p.districts.length > 3" class="city-district-more">+{{ p.districts.length - 3 }}</span>
+            </div>
           </div>
         </button>
       </div>
@@ -141,8 +180,11 @@ const mediaStore = useMediaStore()
 const toast = useToast()
 
 const loading = ref(true)
+const switchingYear = ref(false)
 const hoveredKey = ref('')
-const data = ref({ totalLocations: 0, totalTaggedMedia: 0, places: [] })
+const selectedYear = ref(null)
+const availableYears = ref([])
+const data = ref({ totalLocations: 0, totalTaggedMedia: 0, availableYears: [], places: [] })
 
 const chinaPlaces = computed(() =>
   (data.value.places || []).filter(
@@ -176,18 +218,25 @@ function formatSpan(earliest, latest) {
 
 function openCity(place) {
   if (!place?.label) return
+  const query = {}
+  if (place.province) query.province = place.province
+  if (selectedYear.value) query.year = String(selectedYear.value)
   router.push({
     name: 'TravelCity',
     params: { city: place.label },
-    query: place.province ? { province: place.province } : undefined,
+    query: Object.keys(query).length ? query : undefined,
   })
 }
 
-onMounted(async () => {
-  loading.value = true
+async function fetchPlaces(year = null, isInitial = false) {
+  if (isInitial) loading.value = true
+  else switchingYear.value = true
   try {
-    const res = await mediaApi.getPlaces()
-    data.value = res || { totalLocations: 0, totalTaggedMedia: 0, places: [] }
+    const res = await mediaApi.getPlaces(year || undefined)
+    data.value = res || { totalLocations: 0, totalTaggedMedia: 0, availableYears: [], places: [] }
+    if (Array.isArray(res?.availableYears) && res.availableYears.length) {
+      availableYears.value = res.availableYears
+    }
     const covers = (data.value.places || []).map((p) => p.coverPath).filter(Boolean)
     if (covers.length) {
       await prefetchSignedUrls([...new Set(covers)])
@@ -197,7 +246,19 @@ onMounted(async () => {
     toast.error('加载旅行地图数据失败')
   } finally {
     loading.value = false
+    switchingYear.value = false
   }
+}
+
+function selectYear(year) {
+  if (selectedYear.value === year || switchingYear.value) return
+  selectedYear.value = year
+  hoveredKey.value = ''
+  fetchPlaces(year, false)
+}
+
+onMounted(() => {
+  fetchPlaces(null, true)
 })
 </script>
 
@@ -455,5 +516,85 @@ onMounted(async () => {
     font-size: 11px;
     font-weight: 600;
   }
+}
+
+.year-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: $space-3;
+  flex-wrap: wrap;
+  margin-bottom: $space-4;
+  padding: 10px 14px;
+  border-radius: $radius-md;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.year-filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: $text-xs;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.year-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.year-pill {
+  padding: 4px 12px;
+  border-radius: $radius-full;
+  border: 1px solid var(--border);
+  background: var(--bg-light);
+  color: var(--text-secondary);
+  font-size: $text-xs;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: $transition-fast;
+
+  &:hover:not(:disabled) {
+    border-color: var(--primary);
+    color: var(--primary-text);
+  }
+
+  &.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+    font-weight: 500;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+}
+
+.city-districts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.city-district-tag {
+  padding: 2px 7px;
+  border-radius: $radius-full;
+  background: var(--bg-light);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.city-district-more {
+  padding: 2px 5px;
+  font-size: 11px;
+  color: var(--text-muted);
 }
 </style>

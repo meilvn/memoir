@@ -13,13 +13,67 @@
       @dragover.prevent="dragging = true"
       @dragleave.prevent="dragging = false"
       @drop.prevent="onDrop"
-      @click="triggerInput"
+      @click="onZoneClick"
     >
-      <input ref="fileInput" type="file" multiple accept="image/*,video/*" class="sr-only" @change="onSelect" />
-      <div class="drop-content">
+      <input
+        v-if="!isMobile"
+        ref="fileInput"
+        type="file"
+        multiple
+        accept="image/*,video/*"
+        class="sr-only"
+        @change="onSelect"
+      />
+
+      <!-- 手机端：照片、视频分开两个入口，用原生 label 触发，避免 iPhone 相册一次性处理混合大文件而卡住 -->
+      <div v-if="isMobile" ref="mobilePickersRef" class="drop-content mobile-pickers" @click.stop>
+        <span class="drop-icon"><AppIcon name="upload" :size="28" /></span>
+        <p class="drop-text">选择要上传的回忆</p>
+        <div class="mobile-pick-row">
+          <label class="btn btn-primary mobile-pick-btn" :class="{ disabled: uploading || pickerWaiting }">
+            <AppIcon name="image" :size="16" />
+            <span>选照片</span>
+            <input
+              type="file"
+              multiple
+              accept="image/*"
+              class="sr-only"
+              :disabled="uploading"
+              @click="onPickerOpen"
+              @change="onMobileSelect"
+              @cancel="onPickerCancel"
+            />
+          </label>
+          <label class="btn btn-secondary mobile-pick-btn" :class="{ disabled: uploading || pickerWaiting }">
+            <AppIcon name="film" :size="16" />
+            <span>选视频</span>
+            <input
+              type="file"
+              multiple
+              accept="video/*"
+              class="sr-only"
+              :disabled="uploading"
+              @click="onPickerOpen"
+              @change="onMobileSelect"
+              @cancel="onPickerCancel"
+            />
+          </label>
+        </div>
+        <p v-if="pickerWaiting" class="picker-waiting">
+          iPhone 正在准备文件，视频较大或较多时可能需要几十秒，请稍候…
+        </p>
+        <ul v-else class="mobile-tips">
+          <li>照片建议每次选 30 张以内，视频建议每次 1～3 段</li>
+          <li>如果选择后一直停在相册里，可先取消，少选几个再试</li>
+          <li>可在「设置 → 照片」选「下载并保留原片」，读取会更快</li>
+        </ul>
+        <p class="drop-hint">最多 {{ MAX_COUNT }} 个文件，单文件不超过 500 MB</p>
+      </div>
+
+      <div v-else class="drop-content">
         <span class="drop-icon"><AppIcon name="upload" :size="28" /></span>
         <p class="drop-text">拖拽文件或文件夹到这里，或点击选择</p>
-        <p class="drop-hint">最多 {{ MAX_COUNT }} 个文件，单文件不超过 50 MB</p>
+        <p class="drop-hint">最多 {{ MAX_COUNT }} 个文件，单文件不超过 500 MB</p>
         <button
           v-if="isElectron"
           type="button"
@@ -75,16 +129,24 @@
       </div>
       <div class="preview-grid">
         <div v-for="(f, i) in files" :key="f.id" class="preview-item" :class="`st-${f.status}`">
-          <img v-if="isImage(f)" :src="f.preview" :alt="f.name" />
-          <video v-else :src="f.preview" muted playsinline />
+          <img v-if="f.preview" :src="f.preview" :alt="f.name" />
+          <span v-if="f.isVideo && f.preview" class="video-badge">
+            <AppIcon name="play" :size="12" />
+          </span>
+          <div v-else class="preview-placeholder">
+            <AppIcon :name="f.isVideo ? 'play' : 'image'" :size="20" />
+            <span class="placeholder-name">{{ f.name }}</span>
+          </div>
           <button v-if="!uploading" class="preview-remove" @click.stop="removeFile(i)" title="移除">
             <AppIcon name="close" :size="12" />
           </button>
-          <span v-if="f.size > MAX_SIZE" class="preview-warn">超出 50 MB</span>
+          <span v-if="f.size > MAX_SIZE" class="preview-warn">超出 500 MB</span>
           <span v-else-if="f.status === 'uploading'" class="preview-status is-uploading">上传中…</span>
           <span v-else-if="f.status === 'done'" class="preview-status is-done">✓ 已上传</span>
           <span v-else-if="f.status === 'dup'" class="preview-status is-dup">已存在跳过</span>
-          <span v-else-if="f.status === 'error'" class="preview-status is-error">上传失败</span>
+          <span v-else-if="f.status === 'error'" class="preview-status is-error" :title="f.errorMsg || '上传失败'">
+            {{ f.errorMsg || '上传失败' }}
+          </span>
         </div>
       </div>
     </div>
@@ -94,7 +156,7 @@
       <div class="progress-track">
         <div class="progress-fill" :style="{ width: `${progress}%` }" />
       </div>
-      <span class="progress-label">正在并发上传 {{ completedCount }} / {{ totalToUpload }}（{{ progress }}%）</span>
+      <span class="progress-label">正在排队上传 {{ completedCount }} / {{ totalToUpload }}（{{ progress }}%）</span>
     </div>
 
     <!-- 全部上传完成提示 -->
@@ -117,7 +179,7 @@
     <div v-if="error" class="upload-error">{{ error }}</div>
 
     <!-- 上传按钮 -->
-    <div v-if="files.length" class="upload-actions">
+    <div v-if="files.length" ref="uploadActionsRef" class="upload-actions">
       <button class="btn btn-primary" :disabled="uploading || !hasValid" @click="submit">
         {{ uploading ? `上传中 ${progress}%` : `开始上传 (${validCount})` }}
       </button>
@@ -126,11 +188,10 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
 import { albumsApi } from '@/api'
-import { scanUploadedFileSilently } from '@/composables/useFaceScanner'
 import { useToast } from 'vue-toastification'
 import { celebrateMascot } from '@/composables/useMascot'
 import AppIcon from '@/components/AppIcon.vue'
@@ -152,7 +213,9 @@ const lastAlbumId = ref('')
 const lastAlbumName = ref('')
 const error = ref('')
 const fileInput = ref(null)
+const uploadActionsRef = ref(null)
 let itemSeq = 0
+let thumbJobId = 0
 
 onMounted(async () => {
   try {
@@ -162,27 +225,196 @@ onMounted(async () => {
   }
 })
 
-const MAX_SIZE = 50 * 1024 * 1024 // 50 MB
-const MAX_COUNT = 20
-const CONCURRENCY = 3
+const MAX_SIZE = 500 * 1024 * 1024 // 500 MB（与后端 Multer 上限一致，兼容手机 4K 视频）
+const MAX_COUNT = 50
+const PHOTO_CONCURRENCY = 2
+const PREVIEW_MAX_SIDE = 180
+const MAX_CANVAS_PREVIEW_FILES = 10 // 超过 10 张跳过前端画布解码预览，彻底避免手机端主线程卡顿
 
 const hasValid = computed(() => files.value.some((f) => f.size <= MAX_SIZE))
 const validCount = computed(() => files.value.filter((f) => f.size <= MAX_SIZE).length)
 
+// 手机/触屏设备：照片、视频分开入口；电脑端保持原有拖拽 + 单入口
+const isMobile = Boolean(
+  typeof window !== 'undefined' &&
+    !window.electronAPI &&
+    (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ||
+      window.matchMedia?.('(pointer: coarse)').matches),
+)
+const mobilePickersRef = ref(null)
+const pickerWaiting = ref(false)
+let pickerTimer = null
+
+function endPickerWait() {
+  pickerWaiting.value = false
+  clearTimeout(pickerTimer)
+  pickerTimer = null
+}
+
+// 点开相册后显示“正在准备文件”提示；选完/取消后自动消失，3 分钟兜底防止提示残留
+function onPickerOpen() {
+  pickerWaiting.value = true
+  clearTimeout(pickerTimer)
+  pickerTimer = setTimeout(endPickerWait, 180000)
+}
+
+function onPickerCancel() {
+  endPickerWait()
+}
+
+function onMobileSelect(e) {
+  endPickerWait()
+  onSelect(e)
+}
+
+function onZoneClick() {
+  if (isMobile) return
+  triggerInput()
+}
+
 function triggerInput() {
+  if (isMobile) {
+    mobilePickersRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    return
+  }
   fileInput.value?.click()
 }
 
-function isImage(file) {
-  return (file.type || '').startsWith('image/')
+function isVideoFile(file) {
+  const t = file?.type || ''
+  if (t.startsWith('video/')) return true
+  return /\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(file?.name || '')
 }
 
-const MEDIA_EXT = /\.(jpe?g|png|gif|webp|bmp|mp4|mov|mkv|webm|avi|m4v)$/i
+const MEDIA_EXT = /\.(jpe?g|png|gif|webp|bmp|heic|heif|mp4|mov|mkv|webm|avi|m4v)$/i
 
 function isMedia(file) {
   const t = file.type || ''
   if (t.startsWith('image/') || t.startsWith('video/')) return true
   return MEDIA_EXT.test(file.name || '')
+}
+
+/**
+ * 在离屏 canvas 里逐张把高像素原图压成 180px 小预览（约 15 KB），并立刻释放原图 ObjectURL，
+ * 避免 iPhone Safari 一次性解码 20~50 张 1200 万像素原图撑爆内存卡死。
+ */
+function makeLightweightPreview(file) {
+  return new Promise((resolve) => {
+    if (isVideoFile(file)) {
+      resolve('')
+      return
+    }
+    const rawUrl = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || 1
+        const h = img.naturalHeight || 1
+        const scale = Math.min(1, PREVIEW_MAX_SIDE / Math.max(w, h))
+        const cw = Math.max(1, Math.round(w * scale))
+        const ch = Math.max(1, Math.round(h * scale))
+        const canvas = document.createElement('canvas')
+        canvas.width = cw
+        canvas.height = ch
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, cw, ch)
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.65)
+          canvas.width = 0
+          canvas.height = 0
+          resolve(dataUrl)
+        } else {
+          resolve('')
+        }
+      } catch {
+        resolve('')
+      } finally {
+        URL.revokeObjectURL(rawUrl)
+      }
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(rawUrl)
+      resolve('')
+    }
+    img.src = rawUrl
+  })
+}
+
+/**
+ * 电脑端：本地读取视频元数据，seek 到开头附近抓一帧缩成小封面；
+ * 手机端不做本地抓帧（iOS 解码不稳、易卡主线程），直接回退占位。
+ * 带 2.5s 超时，任何失败都返回空串，不阻塞上传列表。
+ */
+function makeVideoFramePreview(file) {
+  return new Promise((resolve) => {
+    if (isMobile.value) {
+      resolve('')
+      return
+    }
+    const url = URL.createObjectURL(file)
+    const video = document.createElement('video')
+    video.preload = 'metadata'
+    video.muted = true
+    video.playsInline = true
+    let settled = false
+
+    const done = (data) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      URL.revokeObjectURL(url)
+      resolve(data)
+    }
+    const timer = setTimeout(() => done(''), 2500)
+
+    video.onerror = () => done('')
+    video.onloadedmetadata = () => {
+      try {
+        video.currentTime = Math.min(0.3, (video.duration || 1) * 0.1)
+      } catch {
+        done('')
+      }
+    }
+    video.onseeked = () => {
+      try {
+        const w = video.videoWidth
+        const h = video.videoHeight
+        if (!w || !h) return done('')
+        const scale = Math.min(1, PREVIEW_MAX_SIDE / Math.max(w, h))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(w * scale))
+        canvas.height = Math.max(1, Math.round(h * scale))
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return done('')
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+        done(canvas.toDataURL('image/jpeg', 0.65))
+      } catch {
+        done('')
+      }
+    }
+    video.src = url
+  })
+}
+
+async function fillPreviewsSequentially(newItems, jobId) {
+  // 批量超过 10 个文件时直接显示轻量文件名占位，跳过前端解码，彻底避免手机卡死
+  if (files.value.length > MAX_CANVAS_PREVIEW_FILES) return
+  for (const item of newItems) {
+    if (jobId !== thumbJobId || uploading.value) break
+    if (!files.value.some((f) => f.id === item.id)) continue
+    const thumb = item.isVideo
+      ? await makeVideoFramePreview(item.file)
+      : await makeLightweightPreview(item.file)
+    if (jobId !== thumbJobId) break
+    if (thumb) {
+      // 经响应式条目写入，避免直接改闭包里的原始对象导致视图不刷新
+      const target = files.value.find((f) => f.id === item.id)
+      if (target) target.preview = thumb
+    }
+    // 每张之间让出主线程一帧，保持手机页面可滑动、可点击
+    await new Promise((r) => setTimeout(r, 16))
+  }
 }
 
 function wrapFile(file) {
@@ -192,8 +424,10 @@ function wrapFile(file) {
     name: file.name,
     size: file.size,
     type: file.type || '',
+    isVideo: isVideoFile(file),
     status: 'idle',
-    preview: URL.createObjectURL(file),
+    errorMsg: '',
+    preview: '',
   }
 }
 
@@ -201,6 +435,7 @@ function revokePreview(item) {
   if (item?.preview?.startsWith('blob:')) {
     URL.revokeObjectURL(item.preview)
   }
+  if (item) item.preview = ''
 }
 
 function addFiles(list) {
@@ -221,6 +456,11 @@ function addFiles(list) {
   }
   const items = incoming.slice(0, remaining).map(wrapFile)
   files.value.push(...items)
+  const myJob = ++thumbJobId
+  void fillPreviewsSequentially(items, myJob)
+  nextTick(() => {
+    uploadActionsRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  })
 }
 
 // 递归读取拖拽进来的文件/文件夹；浏览器不支持目录条目时回退到普通文件列表
@@ -279,8 +519,10 @@ async function onDrop(e) {
 }
 
 function onSelect(e) {
-  if (e.target.files.length) addFiles(e.target.files)
+  // iOS Safari 必须先拷贝 FileList 再清空 input.value，否则会当场清空已选文件
+  const picked = Array.from(e.target.files || [])
   e.target.value = ''
+  if (picked.length) addFiles(picked)
 }
 
 // Electron 桌面端原生文件夹批量导入（通过安全 IPC 逐个读取）
@@ -342,9 +584,40 @@ function onBeforeUnload(e) {
   e.returnValue = ''
 }
 
+function formatUploadError(err) {
+  const status = err?.response?.status
+  if (status === 413) return '文件过大'
+  if (status === 429) return '服务器繁忙'
+  if (status === 401) return '登录已过期'
+  const msg = err?.message || ''
+  if (/timeout|network/i.test(msg)) return '网络超时'
+  return msg.slice(0, 14) || '上传失败'
+}
+
+const UPLOAD_MAX_RETRY = 2
+
+async function uploadOneWithRetry(file) {
+  let lastErr = null
+  for (let attempt = 0; attempt <= UPLOAD_MAX_RETRY; attempt++) {
+    try {
+      return await mediaStore.uploadMedia(file)
+    } catch (err) {
+      lastErr = err
+      const status = err?.response?.status
+      // 4xx（除 429 限流）为确定性错误，不重试；网络抖动 / 5xx / 429 退避重试
+      if (status && status >= 400 && status < 500 && status !== 429) throw err
+      if (attempt === UPLOAD_MAX_RETRY) throw err
+      // 退避：800ms、1600ms
+      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)))
+    }
+  }
+  throw lastErr
+}
+
 async function submit() {
   if (!hasValid.value || uploading.value) return
   uploading.value = true
+  thumbJobId++
   progress.value = 0
   completedCount.value = 0
   lastUploadedCount.value = 0
@@ -358,46 +631,55 @@ async function submit() {
   let ok = 0
   let dup = 0
   let fail = 0
-  let cursor = 0
   const failedItems = []
 
-  // 3 并发队列上传：显著缩短多图等待时间，并保留单图状态（409 重复自动跳过）
-  async function worker() {
-    while (cursor < valid.length) {
-      const item = valid[cursor++]
-      item.status = 'uploading'
-      try {
-        const uploaded = await mediaStore.uploadMedia(item.file)
-        if (targetAlbumId && uploaded?.id) {
-          await albumsApi.addMedia(targetAlbumId, uploaded.id).catch(() => {})
-        }
-        // 本地后台静默离线认人，不阻塞上传流程，照片不上传外网
-        if (uploaded?.id && item.file?.type?.startsWith('image/')) {
-          scanUploadedFileSilently(uploaded.id, item.file).catch(() => {})
-        }
-        item.status = 'done'
-        ok++
-        revokePreview(item)
-      } catch (err) {
-        if (err?.response?.status === 409) {
-          item.status = 'dup'
-          dup++
-          revokePreview(item)
-        } else {
-          item.status = 'error'
-          fail++
-          failedItems.push(item)
-        }
-      } finally {
-        completedCount.value++
-        progress.value = Math.round((completedCount.value / valid.length) * 100)
+  // 照片 2 并发稳步上传，视频 1 并发串行上传：避免占满手机 Safari 连接数与内存
+  const photoQueue = valid.filter((f) => !isVideoFile(f))
+  const videoQueue = valid.filter((f) => isVideoFile(f))
+
+  async function processItem(item) {
+    item.status = 'uploading'
+    item.errorMsg = ''
+    try {
+      const uploaded = await uploadOneWithRetry(item.file)
+      if (targetAlbumId && uploaded?.id) {
+        await albumsApi.addMedia(targetAlbumId, uploaded.id).catch(() => {})
       }
+      item.status = 'done'
+      ok++
+      revokePreview(item)
+    } catch (err) {
+      if (err?.response?.status === 409) {
+        item.status = 'dup'
+        dup++
+        revokePreview(item)
+      } else {
+        item.status = 'error'
+        item.errorMsg = formatUploadError(err)
+        fail++
+        failedItems.push(item)
+      }
+    } finally {
+      completedCount.value++
+      progress.value = Math.round((completedCount.value / valid.length) * 100)
     }
   }
 
+  async function runQueue(queue, concurrency) {
+    let idx = 0
+    async function worker() {
+      while (idx < queue.length) {
+        const item = queue[idx++]
+        await processItem(item)
+      }
+    }
+    if (!queue.length) return
+    await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, () => worker()))
+  }
+
   try {
-    const workers = Array.from({ length: Math.min(CONCURRENCY, valid.length) }, () => worker())
-    await Promise.all(workers)
+    await runQueue(photoQueue, PHOTO_CONCURRENCY)
+    await runQueue(videoQueue, 1)
   } finally {
     uploading.value = false
     window.removeEventListener('beforeunload', onBeforeUnload)
@@ -409,7 +691,7 @@ async function submit() {
   }
   if (dup) toast.info(`跳过 ${dup} 个已存在的重复文件`)
   if (fail) {
-    toast.error(`${fail} 个文件上传失败，可保留重试`)
+    toast.error(`${fail} 个文件上传失败，可直接点「开始上传」重试失败项`)
     files.value = failedItems
     return
   }
@@ -420,6 +702,7 @@ async function submit() {
 }
 
 onBeforeUnmount(() => {
+  clearTimeout(pickerTimer)
   window.removeEventListener('beforeunload', onBeforeUnload)
   files.value.forEach(revokePreview)
 })
@@ -513,6 +796,54 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.mobile-pick-row {
+  display: flex;
+  gap: $space-3;
+  width: 100%;
+  max-width: 360px;
+  margin-top: $space-2;
+}
+
+.mobile-pick-btn {
+  position: relative;
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 46px;
+  cursor: pointer;
+
+  &.disabled {
+    opacity: 0.6;
+    pointer-events: none;
+  }
+}
+
+.picker-waiting {
+  margin-top: $space-3;
+  padding: $space-2 $space-3;
+  border-radius: $radius-sm;
+  background: $primary-soft;
+  color: var(--primary-text);
+  font-size: $text-sm;
+  line-height: 1.5;
+}
+
+.mobile-tips {
+  margin: $space-3 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+  font-size: $text-xs;
+  color: var(--text-muted);
+  line-height: 1.7;
+
+  li::before {
+    content: '· ';
+  }
 }
 
 .sr-only {
@@ -634,8 +965,22 @@ onBeforeUnmount(() => {
   }
 }
 
-.preview-remove {
+.video-badge {
   position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.preview-remove {  position: absolute;
   top: 6px;
   right: 6px;
   width: 24px;
@@ -755,6 +1100,29 @@ onBeforeUnmount(() => {
   border-radius: $radius-sm;
   font-size: $text-sm;
   border: 1px solid rgba(var(--error-rgb), 0.2);
+}
+
+.preview-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
+  color: var(--text-muted);
+  text-align: center;
+
+  .placeholder-name {
+    font-size: 10px;
+    line-height: 1.25;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .upload-actions {

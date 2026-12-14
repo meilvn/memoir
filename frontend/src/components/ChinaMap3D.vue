@@ -123,6 +123,18 @@
             <span v-if="!hoveredPlace.photoCount && !hoveredPlace.videoCount">{{ hoveredPlace.count }} 条回忆</span>
           </p>
           <p v-if="hoveredSpan" class="hover-span">{{ hoveredSpan }}</p>
+          <div v-if="hoveredPlace.districts?.length" class="hover-districts">
+            <span
+              v-for="d in hoveredPlace.districts.slice(0, 4)"
+              :key="d.name"
+              class="hover-district-chip"
+            >
+              {{ d.name }} · {{ d.count }}
+            </span>
+            <span v-if="hoveredPlace.districts.length > 4" class="hover-district-more">
+              +{{ hoveredPlace.districts.length - 4 }} 处
+            </span>
+          </div>
         </div>
       </div>
     </transition>
@@ -1320,6 +1332,8 @@ function initThree() {
 watch(
   () => props.places,
   () => {
+    if (tourActive.value) stopTour()
+    hoveredPlace.value = null
     rebuildMarkersAndArcs()
   },
   { deep: true },
@@ -1697,6 +1711,31 @@ onBeforeUnmount(() => {
   margin-top: 2px;
   font-size: 11px;
   color: rgba(215, 199, 180, 0.68);
+}
+
+.hover-districts {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 224, 178, 0.14);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.hover-district-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 216, 156, 0.14);
+  border: 1px solid rgba(255, 216, 156, 0.24);
+  color: #fce8c9;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.hover-district-more {
+  padding: 2px 6px;
+  font-size: 11px;
+  color: rgba(215, 199, 180, 0.72);
 }
 
 // 右上角黑金操控条

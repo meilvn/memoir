@@ -73,11 +73,17 @@
             <div class="meta-bar">
               <router-link
                 v-if="media.location?.city"
-                :to="{ name: 'TravelCity', params: { city: media.location.city } }"
+                :to="{
+                  name: 'TravelCity',
+                  params: { city: media.location.city },
+                  query: media.location?.district ? { district: media.location.district } : undefined,
+                }"
                 class="location-pill"
               >
                 <AppIcon name="pin" :size="12" />
-                <span>{{ media.location.city }}</span>
+                <span>
+                  {{ media.location.city }}<template v-if="media.location?.district"> · {{ media.location.district }}</template>
+                </span>
               </router-link>
               <button
                 v-if="canEditMetadata"
@@ -334,6 +340,7 @@
       :count="1"
       :initial-date="media?.takenAt"
       :initial-city="media?.location?.city || ''"
+      :initial-district="media?.location?.district || ''"
       :initial-country="media?.location?.country || ''"
       :saving="savingMeta"
       @save="handleSaveMetadata"

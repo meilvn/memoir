@@ -16,8 +16,8 @@
       @mouseleave="stopVideoPreview"
     >
       <img
-        :src="imgSrc"
-        :srcset="mediaStore.thumbSrcset(media)"
+        :src="imgSrc || undefined"
+        :srcset="imgFailed ? undefined : mediaStore.thumbSrcset(media)"
         sizes="(max-width: 768px) 100vw, 25vw"
         :alt="media.filename"
         loading="lazy"
@@ -73,8 +73,8 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
-import { useMediaStore, PLACEHOLDER } from '@/stores/media'
+import { ref, computed, watch } from 'vue'
+import { useMediaStore, PLACEHOLDER, VIDEO_PLACEHOLDER } from '@/stores/media'
 import AppIcon from '@/components/AppIcon.vue'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 
@@ -94,8 +94,22 @@ const imgFailed = ref(false)
 const videoVisible = ref(false)
 const videoRef = ref(null)
 
+const isVideo = computed(() => props.media.mediaType === 'VIDEO')
+
+watch(
+  () => props.media?.id,
+  () => {
+    loaded.value = false
+    imgFailed.value = false
+  },
+)
+
 const imgSrc = computed(() => {
-  if (imgFailed.value) return PLACEHOLDER
+  if (imgFailed.value) return isVideo.value ? VIDEO_PLACEHOLDER : PLACEHOLDER
+  // 视频无有效封面缩略图时直接显示体面的视频占位图，避免把 mp4 路径塞进 <img> 导致「图片加载失败」
+  if (isVideo.value && !props.media.thumbnails?.s400 && !props.media.thumbnailPath) {
+    return VIDEO_PLACEHOLDER
+  }
   return mediaStore.thumbUrl(props.media, 's400')
 })
 
@@ -108,6 +122,8 @@ const mediaAspectStyle = computed(() => {
 })
 
 function onImgError() {
+  // 签名 URL 尚未就绪（空串）时不误判为加载失败
+  if (!imgSrc.value) return
   imgFailed.value = true
   loaded.value = true
 }

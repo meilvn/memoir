@@ -19,6 +19,8 @@
   "build": {
     "appId": "com.memoir.desktop",
     "productName": "家庭回忆录",
+    "npmRebuild": false,
+    "compression": "store",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -33,7 +35,35 @@
       },
       {
         "from": "backend/node_modules",
-        "to": "backend/node_modules"
+        "to": "backend/node_modules",
+        "filter": [
+          "**/*",
+          "!@oxlint-tsgolint/**",
+          "!oxlint/**",
+          "!oxlint-tsgolint/**",
+          "!prettier/**",
+          "!typescript/**",
+          "!vitest/**",
+          "!@vitest/**",
+          "!vite/**",
+          "!rolldown/**",
+          "!@rolldown/**",
+          "!esbuild/**",
+          "!@esbuild/**",
+          "!@types/**",
+          "!@nestjs/cli/**",
+          "!@nestjs/mau/**",
+          "!@nestjs/schematics/**",
+          "!@nestjs/testing/**",
+          "!ts-node/**",
+          "!tsc-alias/**",
+          "!supertest/**",
+          "!ffprobe-static/bin/darwin/**",
+          "!ffprobe-static/bin/linux/**",
+          "!ffprobe-static/bin/win32/ia32/**",
+          "!**/*.map",
+          "!**/*.d.ts"
+        ]
       },
       {
         "from": "frontend/dist",

@@ -97,10 +97,14 @@ export class MediaController {
     return this.mediaService.quickSearch(q || '', user)
   }
 
-  // 家庭足迹聚合：必须定义在 @Get(':id') 之前
+  // 家庭足迹聚合（支持 ?year=2025 按年份筛选轨迹）：必须定义在 @Get(':id') 之前
   @Get('places')
-  getPlaces(@CurrentUser() user: any) {
-    return this.mediaService.getPlaces(user)
+  getPlaces(@Query('year') year: string, @CurrentUser() user: any) {
+    const parsedYear = year ? Number(year) : undefined
+    return this.mediaService.getPlaces(
+      user,
+      parsedYear && Number.isInteger(parsedYear) ? parsedYear : undefined,
+    )
   }
 
   // 随机照片（首页轮播池）。必须定义在 @Get(':id') 之前，

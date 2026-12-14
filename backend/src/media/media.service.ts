@@ -6,11 +6,12 @@ import {
   NotFoundException,
   ForbiddenException,
   Logger,
+  OnApplicationBootstrap,
 } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository, Brackets, In } from 'typeorm'
-import { createWriteStream, mkdirSync, unlinkSync, copyFileSync, renameSync, readFileSync, existsSync } from 'fs'
-import { extname, join } from 'path'
+import { createReadStream, createWriteStream, mkdirSync, unlinkSync, copyFileSync, renameSync, readFileSync, existsSync } from 'fs'
+import { extname, join, dirname, basename } from 'path'
 import { randomUUID, createHash } from 'crypto'
 import sharp from 'sharp'
 import exifr from 'exifr'
@@ -83,16 +84,48 @@ const THUMB_SIZES = [200, 400, 800, 1600]
 const TRASH_RETENTION_DAYS = 30
 const EXPORT_MAX_ITEMS = 500
 
-function computeFileSha256(filePath: string): string {
-  const hash = createHash('sha256')
-  hash.update(readFileSync(filePath))
-  return hash.digest('hex')
+/** 流式计算文件 SHA-256，避免 500MB 视频整文件 readFileSync 导致内存飙升 */
+function computeFileSha256(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256')
+    const stream = createReadStream(filePath)
+    stream.on('data', (chunk) => hash.update(chunk))
+    stream.on('end', () => resolve(hash.digest('hex')))
+    stream.on('error', reject)
+  })
 }
 
 // recursive:true 本身幂等（目录已存在不报错），不要再前置 existsSync 判断：
 // 「检查后创建」在多请求并发时会产生 TOCTOU 窗口（两个请求都判定不存在，第二个 mkdir 抛 EEXIST）。
 function ensureDir(dir: string) {
   mkdirSync(dir, { recursive: true })
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** Windows 上文件刚写完 / 被杀毒软件扫描时句柄短暂占用，改名会抛 EBUSY/EPERM，做几次短退避重试 */
+const LOCKED_RENAME_ERRORS = new Set(['EBUSY', 'EPERM', 'ETXTBSY', 'EACCES'])
+
+async function renameWithRetry(src: string, dst: string, attempts = 3): Promise<void> {
+  let lastErr: any = null
+  for (let i = 0; i < attempts; i++) {
+    try {
+      renameSync(src, dst)
+      return
+    } catch (err: any) {
+      lastErr = err
+      if (!LOCKED_RENAME_ERRORS.has(err?.code) || i === attempts - 1) throw err
+      await sleep(120 * (i + 1))
+    }
+  }
+  throw lastErr
+}
+
+function unlinkQuiet(path?: string) {
+  if (!path) return
+  try { unlinkSync(path) } catch {}
 }
 
 function isVideo(mimeType: string) {
@@ -104,10 +137,10 @@ function toStr(v: string | number) {
 }
 
 @Injectable()
-export class MediaService {
+export class MediaService implements OnApplicationBootstrap {
   private readonly logger = new Logger(MediaService.name)
-  /** 上传并发限制：同时处理 2 个，最多排队 20 个 */
-  private readonly uploadLimit = new ConcurrencyLimit(2, 20)
+  /** 上传并发限制：同时处理 2 个，最多排队 60 个（兼容手机端 50 张批量上传） */
+  private readonly uploadLimit = new ConcurrencyLimit(2, 60)
 
   constructor(
     @InjectRepository(Media)
@@ -116,6 +149,94 @@ export class MediaService {
   ) {
     ensureDir(uploadDir())
     ensureDir(thumbDir())
+  }
+
+  onApplicationBootstrap() {
+    if (process.env.NODE_ENV === 'test' || process.env.VITEST) return
+    void this.repairMissingVideoThumbnails()
+  }
+
+  /**
+   * 抽取视频封面帧。
+   * 注意：fluent-ffmpeg 的 screenshots() 必须分开传 folder 与 filename，
+   * 若把完整 Windows 路径直接塞进 filename，内部 path.join('.', 'C:\\...') 会生成非法路径 .\C:\... 导致截图必败。
+   */
+  private async extractVideoThumbnail(
+    absPath: string,
+    folder: string,
+    filename: string,
+    duration?: number | null,
+  ): Promise<boolean> {
+    ensureDir(folder)
+    const outPath = join(folder, filename)
+    const attempts = duration && duration >= 2 ? ['00:00:01', '00:00:00'] : ['00:00:00']
+
+    for (const timemark of attempts) {
+      const ok = await new Promise<boolean>((resolve) => {
+        ffmpeg(absPath)
+          .screenshots({
+            folder,
+            filename,
+            size: `${THUMB_WIDTH}x?`,
+            timemarks: [timemark],
+          })
+          .on('end', () => resolve(true))
+          .on('error', (err) => {
+            this.logger.warn(
+              `视频抽帧失败 (${timemark}): file=${basename(absPath)} err=${err?.message || err}`,
+            )
+            resolve(false)
+          })
+      })
+      if (ok && existsSync(outPath)) return true
+    }
+    return existsSync(outPath)
+  }
+
+  /** 启动后后台静默修补历史缺封面的视频（不阻塞应用启动） */
+  private async repairMissingVideoThumbnails() {
+    try {
+      const videos = await this.mediaRepository.find({
+        where: { mediaType: 'VIDEO' },
+        select: { id: true, originalPath: true, thumbnailPath: true, thumbnails: true, duration: true, deletedAt: true },
+      })
+      const dataRoot = resolveDataDir()
+      let repaired = 0
+      for (const v of videos) {
+        if (v.deletedAt || !v.originalPath) continue
+        const relOrig = v.originalPath.replace(/^\/+/, '')
+        const absOrig = join(dataRoot, relOrig)
+        if (!existsSync(absOrig)) continue
+
+        const existingThumbRel = v.thumbnails?.s400 || v.thumbnailPath || ''
+        if (existingThumbRel) {
+          const absExisting = join(dataRoot, existingThumbRel.replace(/^\/+/, ''))
+          if (existsSync(absExisting)) continue
+        }
+
+        const relThumb = existingThumbRel
+          ? existingThumbRel.replace(/^\/+/, '')
+          : relOrig.replace(/^uploads[\\/]/, 'thumbnails/').replace(/\.[^.]+$/, '_thumb.jpg')
+        const absThumb = join(dataRoot, relThumb)
+        const ok = await this.extractVideoThumbnail(absOrig, dirname(absThumb), basename(absThumb), v.duration)
+        if (ok) {
+          const urlPath = `/${relThumb.replace(/\\/g, '/')}`
+          await this.mediaRepository.update(
+            { id: v.id },
+            {
+              thumbnailPath: urlPath,
+              thumbnails: { ...(v.thumbnails || {}), s400: urlPath },
+            },
+          )
+          repaired += 1
+        }
+      }
+      if (repaired > 0) {
+        this.logger.log(`已为 ${repaired} 条历史视频自动补齐封面缩略图`)
+      }
+    } catch (err: any) {
+      this.logger.warn(`修补历史视频封面时出错: ${err?.message || err}`)
+    }
   }
 
   async upload(
@@ -140,7 +261,7 @@ export class MediaService {
     const video = isVideo(file.mimetype)
 
     // 先计算 SHA-256 去重：命中同一可见范围内未删除的相同文件时立即拦截并清理临时文件
-    const contentHash = computeFileSha256(file.path)
+    const contentHash = await computeFileSha256(file.path)
     if (!force) {
       const dupQb = this.mediaRepository
         .createQueryBuilder('m')
@@ -169,6 +290,13 @@ export class MediaService {
     const tmpPath = join(tmpDir, safeName)
     copyFileSync(file.path, tmpPath)
 
+    // 照片先读成内存 Buffer 再交给 sharp/exifr，避免文件句柄一直占着临时文件，
+    // 导致 Windows 上后续 renameSync 抛 EBUSY/EPERM。视频体积大，不整体缓冲。
+    let photoBuffer: Buffer | null = null
+    if (!video) {
+      photoBuffer = readFileSync(tmpPath)
+    }
+
     let width = 0
     let height = 0
     let duration: number | null = null
@@ -180,33 +308,45 @@ export class MediaService {
 
     // Get dimensions
     try {
-      const meta = await sharp(tmpPath).metadata()
+      const meta = await sharp(photoBuffer ?? tmpPath).metadata()
       width = meta.width || 0
       height = meta.height || 0
     } catch {
       // video or unsupported
     }
 
-    // Video: get duration, creation_time & ISO6709 GPS via ffprobe
+    // Video: get duration, creation date (Apple quicktime.creationdate 优先), dimensions & ISO6709 GPS via ffprobe
     if (video) {
       const probe = await new Promise<{
         duration: number
         creationTime: Date | null
+        width: number
+        height: number
         lat: number | null
         lon: number | null
       }>((resolve) => {
         ffprobe(tmpPath, (err, info) => {
-          if (err) return resolve({ duration: 0, creationTime: null, lat: null, lon: null })
+          if (err)
+            return resolve({ duration: 0, creationTime: null, width: 0, height: 0, lat: null, lon: null })
           const fmt: any = (info as any)?.format || {}
-          const rawTag =
+          const streams: any[] = (info as any)?.streams || []
+          // 苹果真拍摄时间在 com.apple.quicktime.creationdate；标准 creation_time 会在转码后被刷新成转码时刻
+          const rawDate =
+            fmt?.tags?.['com.apple.quicktime.creationdate'] ||
+            streams
+              .find((s) => s?.tags?.['com.apple.quicktime.creationdate'])
+              ?.tags?.['com.apple.quicktime.creationdate'] ||
             fmt?.tags?.creation_time ||
-            ((info as any)?.streams || []).find((s: any) => s?.tags?.creation_time)?.tags
-              ?.creation_time
-          const parsedTag = rawTag ? new Date(rawTag) : null
+            streams.find((s) => s?.tags?.creation_time)?.tags?.creation_time
+          const parsedTag = rawDate ? new Date(rawDate) : null
           const validTag =
             parsedTag && !Number.isNaN(parsedTag.getTime()) && parsedTag.getFullYear() >= 1970
               ? parsedTag
               : null
+
+          const videoStream = streams.find((s) => s?.codec_type === 'video')
+          const vw = Number(videoStream?.width) || 0
+          const vh = Number(videoStream?.height) || 0
 
           const rawLoc = String(
             fmt?.tags?.['com.apple.quicktime.location.ISO6709'] ||
@@ -221,6 +361,8 @@ export class MediaService {
           resolve({
             duration: Math.round(fmt?.duration || 0),
             creationTime: validTag,
+            width: vw,
+            height: vh,
             lat: lat !== null && Number.isFinite(lat) ? lat : null,
             lon: lon !== null && Number.isFinite(lon) ? lon : null,
           })
@@ -228,6 +370,8 @@ export class MediaService {
       })
       duration = probe.duration
       videoCreationTime = probe.creationTime
+      if (probe.width) width = probe.width
+      if (probe.height) height = probe.height
       gpsLat = probe.lat
       gpsLon = probe.lon
     }
@@ -294,7 +438,14 @@ export class MediaService {
     ensureDir(absDir)
 
     const absPath = join(absDir, safeName)
-    renameSync(tmpPath, absPath)
+    try {
+      await renameWithRetry(tmpPath, absPath)
+    } catch (err) {
+      // 改名仍失败（文件被占用 / 损坏等）：清掉 multer 原始临时文件和复制的 tmp，避免堆孤儿文件
+      unlinkQuiet(file.path)
+      unlinkQuiet(tmpPath)
+      throw err
+    }
 
     // Generate thumbnail
     const thumbRelDir = join(`${year}`, month, day)
@@ -310,19 +461,21 @@ export class MediaService {
 
     try {
       if (video) {
-        // 视频只抽一帧（400 档），多档帧意义不大
-        await new Promise<void>((resolve) => {
-          ffmpeg(absPath)
-            .screenshots({ count: 1, size: `${THUMB_WIDTH}x?`, filename: thumbAbsPath })
-            .on('end', () => resolve())
-            .on('error', () => resolve())
-        })
-        thumbnails.s400 = `${thumbRelUrl}/${thumbName}`
+        // 视频只抽一帧（400 档），多档帧意义不大；仅在文件确实生成后才写入缩略图路径
+        const thumbOk = await this.extractVideoThumbnail(absPath, thumbAbsDir, thumbName, duration)
+        if (thumbOk) {
+          generated.push(thumbAbsPath)
+          thumbnails.s400 = `${thumbRelUrl}/${thumbName}`
+        }
       } else {
+        // 原图只解码 1 次，clone 出 4 档缩略图，显著降低高像素照片的 CPU 与内存开销
+        // 复用前面读好的 Buffer，避免再打开原图文件句柄
+        const base = sharp(photoBuffer ?? absPath).rotate()
         for (const size of THUMB_SIZES) {
           const name = safeName.replace(ext, `_thumb_${size}.jpg`)
           const abs = join(thumbAbsDir, name)
-          await sharp(absPath)
+          await base
+            .clone()
             .resize(size, null, { withoutEnlargement: true })
             .jpeg({ quality: 80 })
             .toFile(abs)
@@ -330,20 +483,28 @@ export class MediaService {
           thumbnails[`s${size}`] = `${thumbRelUrl}/${name}`
         }
       }
-    } catch (err) {
+    } catch (err: any) {
       // 缩略图失败时清理已落盘的原图与临时文件，避免留下孤儿文件（库里还没有任何记录指向它们）
-      for (const p of generated) { try { unlinkSync(p) } catch {} }
-      try { unlinkSync(absPath) } catch {}
-      try { unlinkSync(file.path) } catch {}
-      try { unlinkSync(tmpPath) } catch {}
+      for (const p of generated) unlinkQuiet(p)
+      unlinkQuiet(absPath)
+      unlinkQuiet(file.path)
+      unlinkQuiet(tmpPath)
+      const reason = err?.message || String(err)
+      this.logger.error(
+        `媒体处理失败: name=${file.originalname} mime=${file.mimetype} size=${file.size} err=${reason}`,
+        err?.stack,
+      )
+      if (!video) {
+        throw new BadRequestException(`图片解码失败（${file.originalname}）：${reason}`)
+      }
       throw err
     }
 
     const media = this.mediaRepository.create({
       filename: safeName,
       originalPath: `/uploads/${relDir.replace(/\\/g, '/')}/${safeName}`,
-      thumbnailPath: thumbnails.s400 || `${thumbRelUrl}/${thumbName}`,
-      thumbnails,
+      thumbnailPath: thumbnails.s400 || (video ? '' : `${thumbRelUrl}/${thumbName}`),
+      thumbnails: Object.keys(thumbnails).length ? thumbnails : null,
       mediaType: video ? 'VIDEO' : 'PHOTO',
       fileSize: file.size,
       mimeType: file.mimetype,
@@ -368,17 +529,17 @@ export class MediaService {
       saved = await this.mediaRepository.save(media)
     } catch (err) {
       // 入库失败（如唯一约束冲突）时把已经落盘的文件一并清掉
-      for (const p of generated) { try { unlinkSync(p) } catch {} }
-      try { unlinkSync(absPath) } catch {}
-      try { unlinkSync(thumbAbsPath) } catch {}
-      try { unlinkSync(file.path) } catch {}
-      try { unlinkSync(tmpPath) } catch {}
+      for (const p of generated) unlinkQuiet(p)
+      unlinkQuiet(absPath)
+      unlinkQuiet(thumbAbsPath)
+      unlinkQuiet(file.path)
+      unlinkQuiet(tmpPath)
       throw err
     }
 
     // Cleanup multer temp file
-    try { unlinkSync(file.path) } catch {}
-    try { unlinkSync(tmpPath) } catch {}
+    unlinkQuiet(file.path)
+    unlinkQuiet(tmpPath)
 
     // 异步本地打标：不阻塞上传响应，失败由 worker 落 FAILED
     this.taggingService.enqueueTag(saved.id)
@@ -495,12 +656,14 @@ export class MediaService {
           .filter((m) => {
             const loc = m.location || {}
             const cityStr = String(loc.city || '')
+            const districtStr = String(loc.district || '')
             const countryStr = String(loc.country || '')
             const matchedCity =
               cityStr.toLowerCase().includes(kw) ||
               (normKw && normalizeCityKey(cityStr) === normKw)
+            const matchedDistrict = districtStr.toLowerCase().includes(kw)
             const matchedCountry = countryStr.toLowerCase().includes(kw)
-            return current.has(m.id) && (matchedCity || matchedCountry)
+            return current.has(m.id) && (matchedCity || matchedDistrict || matchedCountry)
           })
           .map((m) => m.id)
       }
@@ -1162,9 +1325,15 @@ export class MediaService {
       const loc = m.location || {}
       const city = String(loc.city || '').trim()
       const country = String(loc.country || '').trim()
+      const district = String(loc.district || '').trim()
       const placeLabel = city || country
 
-      if (placeLabel && (city.toLowerCase().includes(lower) || country.toLowerCase().includes(lower))) {
+      if (
+        placeLabel &&
+        (city.toLowerCase().includes(lower) ||
+          district.toLowerCase().includes(lower) ||
+          country.toLowerCase().includes(lower))
+      ) {
         const key = `${country}|${city}`.toLowerCase()
         const existing = placeCounts.get(key)
         if (existing) {
@@ -1180,6 +1349,7 @@ export class MediaService {
           m.sceneSummary || '',
           ...(m.aiTags || []),
           city,
+          district,
           country,
         ]
           .join(' ')
@@ -1314,6 +1484,7 @@ export class MediaService {
       patch.location = null
     } else if (
       dto.city !== undefined ||
+      dto.district !== undefined ||
       dto.country !== undefined ||
       dto.lat !== undefined ||
       dto.lon !== undefined
@@ -1323,14 +1494,23 @@ export class MediaService {
       const rawCountry =
         dto.country !== undefined ? dto.country.trim() : String(prev.country || '').trim()
 
-      if (!rawCity && !rawCountry && dto.lat === undefined && dto.lon === undefined) {
+      const matched = lookupChinaCity(rawCity)
+      const city = matched ? matched.name : rawCity || undefined
+      const sameCity =
+        Boolean(city && prev.city && normalizeCityKey(city) === normalizeCityKey(String(prev.city)))
+      // 显式传入 district 时以传入值为准（传空串表示清除区县）；未传时仅在同城保留原区县
+      const rawDistrict =
+        dto.district !== undefined
+          ? dto.district.trim()
+          : sameCity || dto.city === undefined
+            ? String(prev.district || '').trim()
+            : ''
+      const district = rawDistrict || undefined
+
+      if (!rawCity && !district && !rawCountry && dto.lat === undefined && dto.lon === undefined) {
         patch.location = null
       } else {
-        const matched = lookupChinaCity(rawCity)
-        const city = matched ? matched.name : rawCity || undefined
         const country = rawCountry || (matched ? '中国' : undefined)
-        const sameCity =
-          city && prev.city && normalizeCityKey(city) === normalizeCityKey(String(prev.city))
         const lat =
           dto.lat !== undefined
             ? dto.lat
@@ -1350,6 +1530,7 @@ export class MediaService {
 
         patch.location = {
           ...(city ? { city } : {}),
+          ...(district ? { district } : {}),
           ...(country ? { country } : {}),
           ...(typeof lat === 'number' ? { lat } : {}),
           ...(typeof lon === 'number' ? { lon } : {}),
@@ -1402,8 +1583,9 @@ export class MediaService {
     }
   }
 
-  /** 家庭足迹聚合：按城市/国家统计带地点信息的回忆，附坐标、封面、照片/视频数与省份 */
-  async getPlaces(user?: ScopeUser) {
+  /** 家庭足迹聚合：按城市/国家统计带地点信息的回忆，附坐标、封面、照片/视频数、省份、区县汇总与可用年份 */
+  async getPlaces(user?: ScopeUser, year?: number) {
+    const validYear = year && Number.isInteger(year) && year >= 1900 ? year : undefined
     const qb = this.mediaRepository
       .createQueryBuilder('m')
       .select([
@@ -1412,6 +1594,7 @@ export class MediaService {
         'm.thumbnailPath',
         'm.thumbnails',
         'm.takenAt',
+        'm.year',
         'm.location',
         'm.isFavorite',
       ])
@@ -1421,6 +1604,7 @@ export class MediaService {
     if (user) applyVisibility(qb, 'm', user)
 
     const rows = await qb.getMany()
+    const yearSet = new Set<number>()
     const bucket = new Map<
       string,
       {
@@ -1439,6 +1623,7 @@ export class MediaService {
         coverPath: string
         latestAt: Date
         earliestAt: Date
+        districtMap: Map<string, { name: string; count: number; photoCount: number; videoCount: number }>
       }
     >()
 
@@ -1447,7 +1632,13 @@ export class MediaService {
       const loc = m.location || {}
       const rawCity = String(loc.city || '').trim()
       const rawCountry = String(loc.country || '').trim()
+      const rawDistrict = String(loc.district || '').trim()
       if (!rawCity && !rawCountry) continue
+
+      const taken = m.takenAt ? new Date(m.takenAt) : new Date()
+      const rowYear = m.year || taken.getFullYear()
+      if (rowYear >= 1900) yearSet.add(rowYear)
+      if (validYear && rowYear !== validYear) continue
 
       const matched = lookupChinaCity(rawCity)
       const city = matched ? matched.name : rawCity
@@ -1472,12 +1663,11 @@ export class MediaService {
             : null
       const isChina = isChinaLocation(city, country, lat, lon)
       const cover = m.thumbnails?.s400 || m.thumbnailPath || ''
-      const taken = m.takenAt ? new Date(m.takenAt) : new Date()
       const isVid = m.mediaType === 'VIDEO'
 
-      const existing = bucket.get(key)
+      let existing = bucket.get(key)
       if (!existing) {
-        bucket.set(key, {
+        existing = {
           key,
           city,
           province,
@@ -1493,7 +1683,9 @@ export class MediaService {
           coverPath: cover,
           latestAt: taken,
           earliestAt: taken,
-        })
+          districtMap: new Map(),
+        }
+        bucket.set(key, existing)
       } else {
         existing.count += 1
         if (isVid) existing.videoCount += 1
@@ -1512,15 +1704,38 @@ export class MediaService {
           existing.earliestAt = taken
         }
       }
+
+      if (rawDistrict) {
+        const dHit = existing.districtMap.get(rawDistrict)
+        if (!dHit) {
+          existing.districtMap.set(rawDistrict, {
+            name: rawDistrict,
+            count: 1,
+            photoCount: isVid ? 0 : 1,
+            videoCount: isVid ? 1 : 0,
+          })
+        } else {
+          dHit.count += 1
+          if (isVid) dHit.videoCount += 1
+          else dHit.photoCount += 1
+        }
+      }
     }
 
-    const places = [...bucket.values()].sort(
-      (a, b) => b.count - a.count || b.latestAt.getTime() - a.latestAt.getTime(),
-    )
+    const places = [...bucket.values()]
+      .sort((a, b) => b.count - a.count || b.latestAt.getTime() - a.latestAt.getTime())
+      .map(({ districtMap, ...rest }) => ({
+        ...rest,
+        districts: [...districtMap.values()].sort((a, b) => b.count - a.count),
+      }))
+
+    const availableYears = [...yearSet].sort((a, b) => b - a)
 
     return {
       totalLocations: places.length,
       totalTaggedMedia,
+      availableYears,
+      year: validYear ?? null,
       places,
     }
   }

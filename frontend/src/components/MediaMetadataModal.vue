@@ -57,6 +57,19 @@
             </div>
 
             <div class="form-group">
+              <label for="meta-district">区县 / 具体地点（可选）</label>
+              <input
+                id="meta-district"
+                v-model.trim="district"
+                type="text"
+                maxlength="60"
+                placeholder="如：阳朔县、海淀区、鼓浪屿、九寨沟"
+                :disabled="clearLocation"
+              />
+              <p class="field-hint">同一城市去了多个地方时，填写区县或景点后可在地图悬停和城市页分组查看</p>
+            </div>
+
+            <div class="form-group">
               <label for="meta-country">国家 / 地区（可选）</label>
               <input
                 id="meta-country"
@@ -95,6 +108,7 @@ const props = defineProps({
   count: { type: Number, default: 1 },
   initialDate: { type: [String, Date], default: '' },
   initialCity: { type: String, default: '' },
+  initialDistrict: { type: String, default: '' },
   initialCountry: { type: String, default: '' },
   saving: { type: Boolean, default: false },
 })
@@ -105,6 +119,7 @@ const hotCities = ['北京', '上海', '杭州', '成都', '西安', '三亚', '
 
 const dateStr = ref('')
 const city = ref('')
+const district = ref('')
 const country = ref('')
 const clearLocation = ref(false)
 
@@ -121,8 +136,18 @@ const todayStr = computed(() => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 })
 
+const districtCleared = computed(() => !isBatch.value && Boolean(props.initialDistrict) && !district.value)
+
 const hasChange = computed(
-  () => Boolean(dateStr.value || city.value || country.value || clearLocation.value),
+  () =>
+    Boolean(
+      dateStr.value ||
+        city.value ||
+        district.value ||
+        districtCleared.value ||
+        country.value ||
+        clearLocation.value,
+    ),
 )
 
 function toInputDate(raw) {
@@ -138,6 +163,7 @@ watch(
     if (!open) return
     dateStr.value = isBatch.value ? '' : toInputDate(props.initialDate)
     city.value = isBatch.value ? '' : (props.initialCity || '')
+    district.value = isBatch.value ? '' : (props.initialDistrict || '')
     country.value = isBatch.value ? '' : (props.initialCountry || '')
     clearLocation.value = false
   },
@@ -164,6 +190,7 @@ function submit() {
     payload.clearLocation = true
   } else {
     if (city.value) payload.city = city.value
+    if (district.value || districtCleared.value) payload.district = district.value
     if (country.value) payload.country = country.value
   }
   emit('save', payload)

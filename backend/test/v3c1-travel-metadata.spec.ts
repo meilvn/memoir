@@ -2,6 +2,10 @@ import 'reflect-metadata'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { DataSource } from 'typeorm'
 import { ForbiddenException } from '@nestjs/common'
+import { execFileSync } from 'child_process'
+import { existsSync, mkdtempSync, rmSync, statSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { User } from '@users/entities/user.entity'
 import { Media } from '@media/entities/media.entity'
 import { Note } from '@notes/entities/note.entity'
@@ -165,5 +169,120 @@ describe('V3-C1：老照片日期兜底、单张/批量补录与 3D 地图足迹
     expect(places.places[0].isChina).toBe(true)
     expect(places.places[0].photoCount).toBe(1)
     expect(places.places[0].videoCount).toBe(1)
+  })
+
+  it('支持区县/具体地点补录、同城分地点汇总、区县检索以及按年份筛选足迹', async () => {
+    await ds.manager.save(Media, [
+      ds.manager.create(Media, {
+        id: 'g-1',
+        filename: 'yangshuo.jpg',
+        originalPath: '/uploads/2024/05/01/yangshuo.jpg',
+        thumbnailPath: '/thumbnails/2024/05/01/yangshuo.jpg',
+        mediaType: 'PHOTO',
+        width: 1200,
+        height: 900,
+        takenAt: new Date('2024-05-01T10:00:00Z'),
+        year: 2024,
+        month: 5,
+        day: 1,
+        uploadedBy: user.sub,
+        familyId: 'f-1',
+        visibility: 'FAMILY',
+      }),
+      ds.manager.create(Media, {
+        id: 'g-2',
+        filename: 'longsheng.mp4',
+        originalPath: '/uploads/2024/05/02/longsheng.mp4',
+        thumbnailPath: '/thumbnails/2024/05/02/longsheng.jpg',
+        mediaType: 'VIDEO',
+        width: 1280,
+        height: 720,
+        takenAt: new Date('2024-05-02T10:00:00Z'),
+        year: 2024,
+        month: 5,
+        day: 2,
+        uploadedBy: user.sub,
+        familyId: 'f-1',
+        visibility: 'FAMILY',
+      }),
+      ds.manager.create(Media, {
+        id: 'g-3',
+        filename: 'westlake.jpg',
+        originalPath: '/uploads/2025/10/03/westlake.jpg',
+        thumbnailPath: '/thumbnails/2025/10/03/westlake.jpg',
+        mediaType: 'PHOTO',
+        width: 1200,
+        height: 900,
+        takenAt: new Date('2025-10-03T10:00:00Z'),
+        year: 2025,
+        month: 10,
+        day: 3,
+        uploadedBy: user.sub,
+        familyId: 'f-1',
+        visibility: 'FAMILY',
+      }),
+    ])
+
+    const u1 = await mediaService.updateMetadata('g-1', { city: '桂林', district: '阳朔县' }, user)
+    expect(u1?.location?.city).toBe('桂林')
+    expect(u1?.location?.district).toBe('阳朔县')
+
+    await mediaService.updateMetadata('g-2', { city: '桂林', district: '龙胜' }, user)
+    await mediaService.updateMetadata('g-3', { city: '杭州', district: '西湖区' }, user)
+
+    // 全部年份：应包含 2025 与 2024，且桂林下有阳朔县与龙胜两个子地点汇总
+    const allPlaces = await mediaService.getPlaces(user)
+    expect(allPlaces.availableYears).toEqual([2025, 2024])
+    expect(allPlaces.totalLocations).toBe(2)
+    const guilin = allPlaces.places.find((p) => p.city === '桂林')
+    expect(guilin?.count).toBe(2)
+    expect(guilin?.districts.map((d) => d.name).sort()).toEqual(['阳朔县', '龙胜'].sort())
+
+    // 按年份筛选：2025 年仅返回杭州，但 availableYears 仍返回全部有足迹年份
+    const y2025 = await mediaService.getPlaces(user, 2025)
+    expect(y2025.year).toBe(2025)
+    expect(y2025.availableYears).toEqual([2025, 2024])
+    expect(y2025.places.map((p) => p.city)).toEqual(['杭州'])
+    expect(y2025.places[0].districts).toEqual([{ name: '西湖区', count: 1, photoCount: 1, videoCount: 0 }])
+
+    // 按区县名在画廊检索
+    const found = await mediaService.findAll({ place: '阳朔县', page: 1, limit: 20 }, user)
+    expect(found.total).toBe(1)
+    expect(found.items[0].id).toBe('g-1')
+
+    // 清空区县但保留城市
+    const cleared = await mediaService.updateMetadata('g-1', { district: '' }, user)
+    expect(cleared?.location?.city).toBe('桂林')
+    expect(cleared?.location?.district).toBeUndefined()
+  })
+
+  it('Windows 下视频抽帧能正确写入目标目录（修复 folder/filename 路径拼接问题）', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const ffmpegBin: string = require('ffmpeg-static')
+    const workDir = mkdtempSync(join(tmpdir(), 'memoir-vid-test-'))
+    try {
+      const sampleMp4 = join(workDir, 'sample.mp4')
+      const thumbFolder = join(workDir, 'thumbs', '2026', '12', '12')
+      const thumbName = 'sample_thumb.jpg'
+      // 用内置 ffmpeg 生成一段 1 秒纯色测试视频
+      execFileSync(ffmpegBin, [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=orange:s=320x240:d=1',
+        '-pix_fmt',
+        'yuv420p',
+        sampleMp4,
+      ], { stdio: 'ignore' })
+
+      const ok = await (mediaService as any).extractVideoThumbnail(sampleMp4, thumbFolder, thumbName, 1)
+      const outPath = join(thumbFolder, thumbName)
+      expect(ok).toBe(true)
+      expect(existsSync(outPath)).toBe(true)
+      expect(statSync(outPath).size).toBeGreaterThan(500)
+    } finally {
+      rmSync(workDir, { recursive: true, force: true })
+    }
   })
 })

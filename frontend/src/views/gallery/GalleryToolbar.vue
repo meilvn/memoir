@@ -102,7 +102,7 @@
         <label class="upload-main" title="快速选择照片或视频上传">
           <AppIcon name="upload" :size="15" />
           <span>上传</span>
-          <input type="file" accept="image/*,video/*" multiple @change="onUpload" hidden />
+          <input type="file" accept="image/*,video/*" multiple class="sr-only-input" @change="onUpload" />
         </label>
         <span class="upload-divider" aria-hidden="true" />
         <router-link to="/upload" class="upload-batch" title="进入拖拽与批量上传页" aria-label="进入拖拽与批量上传页">
@@ -212,8 +212,10 @@ onBeforeUnmount(() => {
 })
 
 function onUpload(e) {
-  emit('upload', e)
+  // iOS Safari 必须先拷贝 FileList 再清空 input.value，否则会当场清空已选文件
+  const picked = Array.from(e.target.files || [])
   e.target.value = ''
+  if (picked.length) emit('upload', picked)
 }
 
 function onDateChange() {
@@ -288,7 +290,20 @@ function onDateChange() {
 }
 
 .upload-main {
+  position: relative;
   padding: 0 12px 0 15px;
+}
+
+.sr-only-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .upload-batch {

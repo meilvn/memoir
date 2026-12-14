@@ -27,6 +27,11 @@ export class UpdateMediaMetadataDto {
   @IsOptional()
   @IsString()
   @MaxLength(60)
+  district?: string
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
   country?: string
 
   @IsOptional()

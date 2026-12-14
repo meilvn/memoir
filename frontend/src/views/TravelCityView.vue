@@ -7,19 +7,31 @@
           <span>返回 3D 旅行地图</span>
         </router-link>
         <p class="eyebrow">{{ provinceLabel ? `${provinceLabel} · 旅行回忆` : 'Travel Memories · 城市足迹' }}</p>
-        <h1 class="page-title serif">{{ cityName }}</h1>
+        <h1 class="page-title serif">
+          {{ cityName }}
+          <span v-if="activeYear" class="title-year-pill">{{ activeYear }} 年</span>
+        </h1>
         <p class="page-sub">
           <template v-if="items.length">
             共收录 <strong>{{ photoCount }}</strong> 张照片、<strong>{{ videoCount }}</strong> 段视频
             <template v-if="dateSpanText"> · {{ dateSpanText }}</template>
           </template>
           <template v-else-if="!loading">
-            暂未找到标记在「{{ cityName }}」的照片或视频
+            暂未找到标记在「{{ cityName }}」<template v-if="activeYear">（{{ activeYear }} 年）</template>的照片或视频
           </template>
         </p>
       </div>
 
       <div class="head-actions">
+        <button
+          v-if="activeYear"
+          type="button"
+          class="btn btn-secondary head-btn"
+          @click="clearYearFilter"
+        >
+          <AppIcon name="calendar" :size="14" />
+          <span>查看全部年份</span>
+        </button>
         <router-link
           :to="{ path: '/gallery', query: { place: cityName } }"
           class="btn btn-secondary head-btn"
@@ -29,6 +41,28 @@
         </router-link>
       </div>
     </header>
+
+    <!-- 区县 / 具体地点分组筛选 -->
+    <div v-if="districtOptions.length" class="district-bar" role="tablist" aria-label="按具体地点筛选">
+      <button
+        type="button"
+        class="district-chip"
+        :class="{ active: activeDistrict === '__ALL__' }"
+        @click="activeDistrict = '__ALL__'"
+      >
+        全部地点 <span>{{ items.length }}</span>
+      </button>
+      <button
+        v-for="d in districtOptions"
+        :key="d.key"
+        type="button"
+        class="district-chip"
+        :class="{ active: activeDistrict === d.key }"
+        @click="activeDistrict = d.key"
+      >
+        {{ d.label }} <span>{{ d.count }}</span>
+      </button>
+    </div>
 
     <!-- 筛选与排序条 -->
     <div v-if="items.length" class="filter-bar">
@@ -80,9 +114,10 @@
       >
         <div class="memory-media">
           <img
-            :src="mediaStore.thumbUrl(item, 's400')"
+            :src="cardThumbSrc(item) || undefined"
             :alt="item.filename"
             loading="lazy"
+            @error="onThumbError(item.id)"
           />
           <div v-if="item.mediaType === 'VIDEO'" class="video-play-overlay" aria-hidden="true">
             <span class="play-circle"><AppIcon name="play" :size="20" /></span>
@@ -94,6 +129,10 @@
           <span class="type-pill">
             <AppIcon :name="item.mediaType === 'VIDEO' ? 'film' : 'image'" :size="11" />
             {{ item.mediaType === 'VIDEO' ? '视频' : '照片' }}
+          </span>
+          <span v-if="item.location?.district" class="district-pill">
+            <AppIcon name="pin" :size="10" />
+            {{ item.location.district }}
           </span>
         </div>
 
@@ -134,9 +173,9 @@
 
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { mediaApi } from '@/api'
-import { useMediaStore } from '@/stores/media'
+import { useMediaStore, PLACEHOLDER, VIDEO_PLACEHOLDER } from '@/stores/media'
 import { useBreadcrumb } from '@/composables/useBreadcrumb'
 import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
@@ -145,6 +184,7 @@ import EmptyMascot from '@/components/EmptyMascot.vue'
 import Lightbox from '@/components/Lightbox.vue'
 
 const route = useRoute()
+const router = useRouter()
 const mediaStore = useMediaStore()
 const toast = useToast()
 const { setCrumbTitle } = useBreadcrumb()
@@ -152,21 +192,78 @@ const { setCrumbTitle } = useBreadcrumb()
 const loading = ref(true)
 const items = ref([])
 const activeType = ref('ALL')
+const activeDistrict = ref('__ALL__')
 const sortBy = ref('newest')
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
+const failedThumbs = ref(new Set())
 
 const cityName = computed(() => String(route.params.city || '').trim())
 const provinceLabel = computed(() => String(route.query.province || '').trim())
+const activeYear = computed(() => {
+  const n = Number(route.query.year)
+  return Number.isInteger(n) && n >= 1900 ? n : null
+})
 
-const photoCount = computed(() => items.value.filter((m) => m.mediaType !== 'VIDEO').length)
-const videoCount = computed(() => items.value.filter((m) => m.mediaType === 'VIDEO').length)
+const districtOptions = computed(() => {
+  const map = new Map()
+  let unlabeled = 0
+  for (const m of items.value) {
+    const d = String(m.location?.district || '').trim()
+    if (d) {
+      map.set(d, (map.get(d) || 0) + 1)
+    } else {
+      unlabeled += 1
+    }
+  }
+  if (!map.size) return []
+  const list = [...map.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, count]) => ({ key: name, label: name, count }))
+  if (unlabeled > 0) {
+    list.push({ key: '__NONE__', label: '未标注具体地点', count: unlabeled })
+  }
+  return list
+})
+
+const districtFiltered = computed(() => {
+  if (activeDistrict.value === '__ALL__') return items.value
+  if (activeDistrict.value === '__NONE__') {
+    return items.value.filter((m) => !String(m.location?.district || '').trim())
+  }
+  return items.value.filter((m) => String(m.location?.district || '').trim() === activeDistrict.value)
+})
+
+const photoCount = computed(() => districtFiltered.value.filter((m) => m.mediaType !== 'VIDEO').length)
+const videoCount = computed(() => districtFiltered.value.filter((m) => m.mediaType === 'VIDEO').length)
 
 const filteredItems = computed(() => {
-  if (activeType.value === 'ALL') return items.value
-  if (activeType.value === 'VIDEO') return items.value.filter((m) => m.mediaType === 'VIDEO')
-  return items.value.filter((m) => m.mediaType !== 'VIDEO')
+  if (activeType.value === 'ALL') return districtFiltered.value
+  if (activeType.value === 'VIDEO') return districtFiltered.value.filter((m) => m.mediaType === 'VIDEO')
+  return districtFiltered.value.filter((m) => m.mediaType !== 'VIDEO')
 })
+
+function cardThumbSrc(item) {
+  if (failedThumbs.value.has(item.id)) {
+    return item.mediaType === 'VIDEO' ? VIDEO_PLACEHOLDER : PLACEHOLDER
+  }
+  if (item.mediaType === 'VIDEO' && !item.thumbnails?.s400 && !item.thumbnailPath) {
+    return VIDEO_PLACEHOLDER
+  }
+  return mediaStore.thumbUrl(item, 's400')
+}
+
+function onThumbError(id) {
+  const next = new Set(failedThumbs.value)
+  next.add(id)
+  failedThumbs.value = next
+}
+
+function clearYearFilter() {
+  const query = { ...route.query }
+  delete query.year
+  router.replace({ name: 'TravelCity', params: { city: cityName.value }, query })
+}
 
 const dateSpanText = computed(() => {
   const times = items.value
@@ -203,15 +300,25 @@ function openLightbox(idx) {
 async function loadCityMedia() {
   if (!cityName.value) return
   loading.value = true
+  failedThumbs.value = new Set()
   try {
-    setCrumbTitle(cityName.value)
-    const data = await mediaApi.findAll({
+    setCrumbTitle(activeYear.value ? `${cityName.value} · ${activeYear.value}年` : cityName.value)
+    const params = {
       place: cityName.value,
       sortBy: sortBy.value,
       page: 1,
       limit: 200,
-    })
+    }
+    if (activeYear.value) params.year = activeYear.value
+    const data = await mediaApi.findAll(params)
     items.value = data?.items || []
+    const presetDistrict = String(route.query.district || '').trim()
+    if (presetDistrict && items.value.some((m) => String(m.location?.district || '').trim() === presetDistrict)) {
+      activeDistrict.value = presetDistrict
+    } else if (activeDistrict.value !== '__ALL__') {
+      const validKeys = new Set(districtOptions.value.map((d) => d.key))
+      if (!validKeys.has(activeDistrict.value)) activeDistrict.value = '__ALL__'
+    }
     await mediaStore.prefetchUrls(items.value, ['thumbnailPath', 'originalPath'])
     const extraThumbs = items.value
       .flatMap((m) => [m.thumbnails?.s400, m.thumbnails?.s200, m.thumbnails?.s800])
@@ -227,10 +334,14 @@ async function loadCityMedia() {
   }
 }
 
-watch(() => route.params.city, () => {
-  activeType.value = 'ALL'
-  loadCityMedia()
-})
+watch(
+  () => [route.params.city, route.query.year],
+  () => {
+    activeType.value = 'ALL'
+    activeDistrict.value = '__ALL__'
+    loadCityMedia()
+  },
+)
 
 onMounted(() => {
   loadCityMedia()
@@ -516,5 +627,82 @@ onMounted(() => {
   max-width: 400px;
   font-size: $text-sm;
   color: var(--text-muted);
+}
+
+.title-year-pill {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border-radius: $radius-full;
+  background: $primary-soft;
+  color: var(--primary-text);
+  font-family: $font-sans;
+  font-size: $text-xs;
+  font-weight: 600;
+}
+
+.district-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: $space-4;
+}
+
+.district-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: $radius-full;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: $text-xs;
+  cursor: pointer;
+  transition: $transition-fast;
+
+  span {
+    padding: 0 6px;
+    border-radius: $radius-full;
+    background: var(--bg-light);
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+
+  &:hover {
+    border-color: var(--primary);
+    color: var(--primary-text);
+  }
+
+  &.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+
+    span {
+      background: rgba(255, 255, 255, 0.22);
+      color: #fff;
+    }
+  }
+}
+
+.district-pill {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: $radius-full;
+  background: rgba(24, 18, 15, 0.64);
+  color: #fce8c9;
+  font-size: 11px;
+  backdrop-filter: blur(4px);
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

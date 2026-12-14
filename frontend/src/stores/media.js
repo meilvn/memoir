@@ -7,12 +7,24 @@ import { prefetchSignedUrls, signOne } from '@/composables/useSignedUrl'
 const PLACEHOLDER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#8A8177" fill-opacity="0.14"/><text x="200" y="156" text-anchor="middle" fill="#8A8177" font-family="sans-serif" font-size="14">图片加载失败</text></svg>`
 export const PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(PLACEHOLDER_SVG)}`
 
+const VIDEO_PLACEHOLDER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#2A241E" fill-opacity="0.72"/><circle cx="200" cy="136" r="28" fill="#FFFFFF" fill-opacity="0.18"/><polygon points="192,122 192,150 216,136" fill="#FFFFFF" fill-opacity="0.9"/><text x="200" y="192" text-anchor="middle" fill="#E8DFD3" font-family="sans-serif" font-size="13">视频回忆</text></svg>`
+export const VIDEO_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(VIDEO_PLACEHOLDER_SVG)}`
+
 export const useMediaStore = defineStore('media', () => {
   const items = ref([])
   const years = ref([])
   const timeline = ref([])
   const total = ref(0)
   const loading = ref(false)
+  const galleryDirty = ref(false)
+
+  function markGalleryDirty() {
+    galleryDirty.value = true
+  }
+
+  function clearGalleryDirty() {
+    galleryDirty.value = false
+  }
 
   async function fetchMedia(params = {}) {
     loading.value = true
@@ -37,12 +49,15 @@ export const useMediaStore = defineStore('media', () => {
   }
 
   async function uploadMedia(file) {
-    return mediaApi.upload(file)
+    const res = await mediaApi.upload(file)
+    galleryDirty.value = true
+    return res
   }
 
   async function removeMedia(id) {
     await mediaApi.remove(id)
     items.value = items.value.filter((m) => m.id !== id)
+    galleryDirty.value = true
   }
 
   // 首页轮播池：后端随机返回的照片数组。
@@ -93,20 +108,19 @@ export const useMediaStore = defineStore('media', () => {
     return getMediaUrl(media?.thumbnailPath || media?.originalPath)
   }
 
-  // 多档 srcset（200/400/800/1600w），老数据无 thumbnails 时返回 undefined
+  // 卡片只给小档 srcset（200/400w），800/1600 大图留给灯箱与详情页，避免首屏解码大图
   function thumbSrcset(media) {
     const t = media?.thumbnails
     if (!t) return undefined
     const parts = []
     if (t.s200) parts.push(`${getMediaUrl(t.s200)} 200w`)
     if (t.s400) parts.push(`${getMediaUrl(t.s400)} 400w`)
-    if (t.s800) parts.push(`${getMediaUrl(t.s800)} 800w`)
-    if (t.s1600) parts.push(`${getMediaUrl(t.s1600)} 1600w`)
     return parts.join(', ') || undefined
   }
 
   return {
-    items, years, timeline, total, loading, signedVersion,
+    items, years, timeline, total, loading, signedVersion, galleryDirty,
+    markGalleryDirty, clearGalleryDirty,
     fetchMedia, fetchRandomMedia, fetchYears, fetchTimeline,
     uploadMedia, removeMedia, getMediaUrl, prefetchUrls, thumbUrl, thumbSrcset,
   }

@@ -692,6 +692,20 @@ img {
   border-radius: $radius-md;
   font-size: $text-sm;
   box-shadow: $shadow-md;
+  align-items: center;
+}
+
+/* 标准状态符号：固定图标尺寸，避免内置 SVG 无尺寸时被拉伸 */
+.Vue-Toastification__icon {
+  width: 20px;
+  margin-right: 12px;
+  flex: none;
+
+  svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+  }
 }
 
 .Vue-Toastification__toast--default,
@@ -716,7 +730,17 @@ img {
 }
 
 .Vue-Toastification__close-button {
-  color: rgba(255, 255, 255, 0.8);
+  color: rgba(255, 255, 255, 0.85);
+  opacity: 0.85;
+  flex: none;
+  padding-left: 10px;
+}
+
+/* 触屏设备没有 hover：关闭按钮常驻显示，不隐藏 */
+@media (hover: none) {
+  .Vue-Toastification__close-button.show-on-hover {
+    opacity: 0.85;
+  }
 }
 
 .Vue-Toastification__progress-bar {

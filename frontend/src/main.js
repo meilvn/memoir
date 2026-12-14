@@ -20,7 +20,12 @@ useSettingsStore().initTheme()
 app.use(Toast, {
   position: 'top-right',
   timeout: 3000,
-  closeButton: false,
+  // 库的 closeButton 只接受 false / HTML 标签名 / 组件，传 true 会导致按钮不渲染
+  closeButton: 'button',
+  // 仅点 × 关闭；避免误触 toast 正文就关掉
+  closeOnClick: false,
+  // 桌面端悬停才显示关闭按钮；触屏设备没有 hover，样式里改为常驻
+  showCloseButtonOnHover: true,
   icon: true,
   pauseOnHover: true,
   // 动效收敛：默认 bounce 0.75s 换成 240ms 淡入（样式见 global.scss 末尾）

@@ -93,6 +93,18 @@ function proxyToBackend(req, res, backendBase, targetPath) {
     },
   )
 
+  proxyReq.setTimeout(10 * 60 * 1000, () => {
+    proxyReq.destroy(new Error('Upstream timeout'))
+  })
+
+  // 客户端（如手机浏览器切换/中断上传）断开时立即回收后端代理连接，避免僵尸请求堵死端口
+  req.on('aborted', () => {
+    proxyReq.destroy()
+  })
+  res.on('close', () => {
+    if (!res.writableEnded) proxyReq.destroy()
+  })
+
   proxyReq.on('error', () => {
     if (!res.headersSent) {
       res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' })

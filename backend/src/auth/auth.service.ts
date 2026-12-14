@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException, ConflictException } from '@nestjs/common'
+import { Injectable, OnModuleInit, UnauthorizedException, BadRequestException, ConflictException } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository } from 'typeorm'
@@ -8,12 +8,40 @@ import { RegisterDto, LoginDto, ForgotPasswordDto, ResetPasswordDto, ChangePassw
 import { randomUUID } from 'crypto'
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
   constructor(
     @InjectRepository(User)
     private usersRepository: Repository<User>,
     private jwtService: JwtService,
   ) {}
+
+  async onModuleInit() {
+    await this.ensureDefaultAdmin()
+  }
+
+  /** 启动时确保内置管理员 admin / admin123 存在（已存在时不覆盖密码，仅确保角色为 ADMIN） */
+  private async ensureDefaultAdmin() {
+    try {
+      const existing = await this.usersRepository.findOne({ where: { username: 'admin' } })
+      if (existing) {
+        if (existing.role !== 'ADMIN') {
+          await this.usersRepository.update(existing.id, { role: 'ADMIN' })
+        }
+        return
+      }
+      const passwordHash = await bcrypt.hash('admin123', 10)
+      const admin = this.usersRepository.create({
+        username: 'admin',
+        email: 'admin@memoir.local',
+        nickname: '管理员',
+        passwordHash,
+        role: 'ADMIN',
+      })
+      await this.usersRepository.save(admin)
+    } catch {
+      // 并发初始化或唯一约束冲突时安全跳过
+    }
+  }
 
   async validateUser(identifier: string, password: string): Promise<any> {
     const user = await this.usersRepository.findOne({
