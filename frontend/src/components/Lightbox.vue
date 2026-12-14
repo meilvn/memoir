@@ -49,7 +49,7 @@
           <figure class="lb-frame" :key="current?.id">
             <img
               v-if="current && current.mediaType === 'PHOTO'"
-              :src="mediaStore.thumbUrl(current, 's1600')"
+              :src="mediaStore.bestThumbUrl(current) || undefined"
               :alt="current.filename"
               class="lb-image"
               :class="{ zoomed: zoomLevel > 1 }"
@@ -64,13 +64,16 @@
             />
             <video
               v-else-if="current"
+              ref="videoRef"
               :src="mediaStore.getMediaUrl(current.originalPath)"
               class="lb-image"
               controls
               autoplay
               :key="current.id"
+              @ended="onVideoEnded"
+              @error="onVideoError"
             />
-            <div v-if="slideshow && settingsStore.prefs.showProgress" class="lb-progress" :style="{ '--lb-dur': SLIDESHOW_MS + 'ms' }" :key="`p-${index}-${slideshow}`" />
+            <div v-if="slideshow && settingsStore.prefs.showProgress" class="lb-progress" :style="{ '--lb-dur': progressMs + 'ms' }" :key="`p-${index}-${slideshow}-${progressMs}`" />
           </figure>
 
           <!-- 缩放指示器 -->
@@ -102,7 +105,7 @@
               :title="formatDate(m.takenAt)"
               @click="jumpTo(m.id)"
             >
-              <img :src="mediaStore.thumbUrl(m, 's200')" :alt="m.filename" loading="lazy" />
+              <img :src="mediaStore.thumbUrl(m, 's200') || undefined" :alt="m.filename" loading="lazy" />
               <span v-if="m.mediaType === 'VIDEO' && m.duration" class="strip-dur">
                 {{ formatDuration(m.duration) }}
               </span>
@@ -115,7 +118,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMediaStore } from '@/stores/media'
 import { useSettingsStore } from '@/stores/settings'
@@ -138,6 +141,7 @@ const toast = useToast()
 const visible = ref(props.modelValue)
 const slideshow = ref(false)
 const SLIDESHOW_MS = 4000
+const videoRef = ref(null)
 const zoomLevel = ref(1)
 const panX = ref(0)
 const panY = ref(0)
@@ -276,21 +280,74 @@ function onFavChange(val) {
   emit('favorite-change', { id: current.value?.id, isFavorite: val })
 }
 
-function startSlideshow() {
-  stopSlideshow()
-  timer = setInterval(() => {
-    if (props.index >= props.items.length - 1) {
-      // 播完最后一张：停下
-      slideshow.value = false
-      stopSlideshow()
-      return
-    }
-    next()
-  }, SLIDESHOW_MS)
+// 幻灯片：照片按固定时长翻页；视频等播完再翻页
+// 视频兜底：自动播放被拦截或解码失败时，按视频时长（未知则 30 秒）超时翻页，避免永久卡住
+const VIDEO_FALLBACK_MS = 30000
+
+function clearSlideTimer() {
+  if (timer) {
+    clearTimeout(timer)
+    timer = null
+  }
 }
 
 function stopSlideshow() {
-  if (timer) { clearInterval(timer); timer = null }
+  clearSlideTimer()
+}
+
+// 进度条时长：照片固定 4 秒，视频取真实时长
+const progressMs = computed(() => {
+  if (current.value?.mediaType === 'VIDEO') {
+    const sec = Number(current.value?.duration)
+    return sec > 0 ? sec * 1000 : VIDEO_FALLBACK_MS
+  }
+  return SLIDESHOW_MS
+})
+
+function advanceSlide() {
+  if (!slideshow.value) return
+  if (props.index >= props.items.length - 1) {
+    slideshow.value = false
+    stopSlideshow()
+    return
+  }
+  next()
+}
+
+function scheduleNext() {
+  clearSlideTimer()
+  if (!slideshow.value) return
+  const item = current.value
+  if (!item) return
+  if (item.mediaType === 'VIDEO') {
+    const sec = Number(item.duration)
+    const wait = sec > 0 ? Math.min(sec * 1000 + 1500, 10 * 60 * 1000) : VIDEO_FALLBACK_MS
+    timer = setTimeout(advanceSlide, wait)
+    // 尝试自动播放；被浏览器拦截时交给上面的超时兜底
+    setTimeout(() => {
+      videoRef.value?.play?.().catch(() => {})
+    }, 0)
+  } else {
+    timer = setTimeout(advanceSlide, SLIDESHOW_MS)
+  }
+}
+
+function startSlideshow() {
+  scheduleNext()
+}
+
+// 视频自然播放结束：立刻翻到下一张
+function onVideoEnded() {
+  if (!slideshow.value) return
+  clearSlideTimer()
+  advanceSlide()
+}
+
+// 视频加载/解码失败：不空等，按兜底时长继续
+function onVideoError() {
+  if (!slideshow.value) return
+  clearSlideTimer()
+  timer = setTimeout(advanceSlide, VIDEO_FALLBACK_MS)
 }
 
 function formatDate(dateStr) {
@@ -390,8 +447,13 @@ function zoomBy(delta) {
   if (zoomLevel.value <= 1) resetZoom()
 }
 
-// 监听图片切换时重置缩放
-watch(() => props.index, resetZoom)
+// 监听图片切换时重置缩放；幻灯片播放中则重新计时（视频会等播完）
+watch(() => props.index, () => {
+  resetZoom()
+  if (slideshow.value) {
+    nextTick(() => scheduleNext())
+  }
+})
 </script>
 
 <style scoped lang="scss">

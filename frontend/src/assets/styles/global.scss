@@ -182,6 +182,11 @@ img {
   display: block;
 }
 
+// 图片加载失败的降级态：由 main.js 全局 error 处理添加，load 成功后自动移除
+img.is-broken {
+  opacity: 0.5;
+}
+
 // ===== 排版工具 =====
 .serif {
   font-family: $font-serif;

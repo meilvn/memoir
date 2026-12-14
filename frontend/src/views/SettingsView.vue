@@ -87,6 +87,15 @@
         <div class="family-head">
           <p class="family-name">{{ myFamily.family.name }}</p>
           <span class="family-count">{{ myFamily.members.length }} 位成员</span>
+          <button
+            v-if="canLeaveFamily"
+            type="button"
+            class="btn btn-ghost btn-sm leave-family-btn"
+            :disabled="leavingFamily"
+            @click="leaveFamily"
+          >
+            {{ leavingFamily ? '退出中…' : '退出家庭组' }}
+          </button>
         </div>
         <div class="member-list">
           <div v-for="m in myFamily.members" :key="m.userId" class="member">
@@ -142,8 +151,22 @@
       </div>
       <div v-else-if="!familyLoading" class="settings-card card empty-card">
         <div class="empty-icon"><AppIcon name="home" :size="24" /></div>
-        <p class="empty-title">你还没有加入家庭组</p>
-        <p class="empty-desc">输入家人发给你的 8 位邀请码，即可与家人共享照片、故事和相册。</p>
+        <p class="empty-title">你还没有家庭组</p>
+        <p class="empty-desc">可以自己创建一个家庭组，再邀请家人加入；也可以输入家人的邀请码加入。</p>
+        <form class="inline-join-form" @submit.prevent="createMyFamily">
+          <input
+            v-model="newFamilyName"
+            type="text"
+            maxlength="50"
+            class="join-code-input family-name-input"
+            placeholder="给家庭组起个名字，如「我们的家」"
+            autocomplete="off"
+          />
+          <button type="submit" class="btn btn-primary" :disabled="!newFamilyName.trim() || creatingFamily">
+            {{ creatingFamily ? '创建中…' : '创建我的家庭组' }}
+          </button>
+        </form>
+        <p class="empty-desc join-or">或者，输入家人发给你的 8 位邀请码加入</p>
         <form class="inline-join-form" @submit.prevent="joinFamilyInline">
           <input
             v-model="joinCode"
@@ -842,6 +865,10 @@ const inviteLoading = ref(false)
 const inviteData = ref(null)
 const joinCode = ref('')
 const joiningFamily = ref(false)
+// 自助建组 / 退出（单组约束：已在组内需先退出）
+const newFamilyName = ref('')
+const creatingFamily = ref(false)
+const leavingFamily = ref(false)
 
 const canManageInvite = computed(() => {
   if (!myFamily.value?.family) return false
@@ -893,6 +920,54 @@ function copyInviteLink() {
   navigator.clipboard.writeText(link)
     .then(() => toast.success('邀请链接已复制，发给家人即可加入'))
     .catch(() => toast.error('复制失败，请手动复制'))
+}
+
+const isFamilyOwner = computed(() => {
+  const f = myFamily.value?.family
+  if (!f) return false
+  if (f.ownerId) return f.ownerId === authStore.user?.id
+  const me = (myFamily.value?.members || []).find((m) => m.userId === authStore.user?.id)
+  return me?.role === 'OWNER'
+})
+
+// 创建者不能自己退出（避免组里没有负责人），其余成员可以退出
+const canLeaveFamily = computed(() => !!myFamily.value?.family && !isFamilyOwner.value)
+
+async function createMyFamily() {
+  const name = newFamilyName.value.trim()
+  if (!name || creatingFamily.value) return
+  creatingFamily.value = true
+  try {
+    const fam = await familiesApi.createMine(name)
+    newFamilyName.value = ''
+    await authStore.fetchMe().catch(() => {})
+    await loadMyFamily()
+    toast.success(`「${fam?.name || name}」已创建，现在可以邀请家人加入了`)
+  } catch (err) {
+    const msg = err?.response?.data?.message
+    toast.error(Array.isArray(msg) ? msg[0] : msg || err?.message || '创建失败')
+  } finally {
+    creatingFamily.value = false
+  }
+}
+
+async function leaveFamily() {
+  if (leavingFamily.value) return
+  const ok = window.confirm('退出后，你在这个家庭组上传的内容会变成仅自己可见。确定退出吗？')
+  if (!ok) return
+  leavingFamily.value = true
+  try {
+    await familiesApi.leaveMine()
+    inviteData.value = null
+    await authStore.fetchMe().catch(() => {})
+    await loadMyFamily()
+    toast.success('已退出家庭组')
+  } catch (err) {
+    const msg = err?.response?.data?.message
+    toast.error(Array.isArray(msg) ? msg[0] : msg || err?.message || '退出失败')
+  } finally {
+    leavingFamily.value = false
+  }
 }
 
 async function joinFamilyInline() {
@@ -1389,6 +1464,20 @@ function handleLogout() {
   line-height: 1.7;
 }
 
+.leave-family-btn {
+  margin-left: auto;
+  color: var(--text-muted);
+
+  &:hover {
+    color: var(--error);
+    background: rgba(var(--error-rgb), 0.08);
+  }
+}
+
+.join-or {
+  margin-top: $space-4;
+}
+
 .invite-box {
   padding: $space-4 $space-5;
   border-top: 1px solid var(--border);
@@ -1459,6 +1548,14 @@ function handleLogout() {
   flex-wrap: wrap;
 }
 
+/* 家庭组名字输入：比 8 位邀请码输入更宽，避免被截断 */
+.join-code-input.family-name-input {
+  width: 300px;
+  max-width: 100%;
+  font-family: inherit;
+  letter-spacing: normal;
+  text-align: left;
+}
 .join-code-input {
   width: 200px;
   padding: 8px 12px;

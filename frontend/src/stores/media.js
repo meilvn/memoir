@@ -108,13 +108,27 @@ export const useMediaStore = defineStore('media', () => {
     return getMediaUrl(media?.thumbnailPath || media?.originalPath)
   }
 
+  // 取“可用的最大档”缩略图：新版有 s2400，老数据只有 s1600/800，避免回退到 400 变糊
+  function bestThumbUrl(media, sizes = ['s2400', 's1600', 's800', 's400']) {
+    const t = media?.thumbnails
+    if (t) {
+      for (const s of sizes) {
+        if (t[s]) return getMediaUrl(t[s])
+      }
+    }
+    return getMediaUrl(media?.thumbnailPath || media?.originalPath)
+  }
+
   // 卡片只给小档 srcset（200/400w），800/1600 大图留给灯箱与详情页，避免首屏解码大图
   function thumbSrcset(media) {
     const t = media?.thumbnails
     if (!t) return undefined
     const parts = []
-    if (t.s200) parts.push(`${getMediaUrl(t.s200)} 200w`)
-    if (t.s400) parts.push(`${getMediaUrl(t.s400)} 400w`)
+    const s200 = t.s200 ? getMediaUrl(t.s200) : ''
+    const s400 = t.s400 ? getMediaUrl(t.s400) : ''
+    // 签名未就绪时地址为空，不能拼出 " 200w" 这类非法项
+    if (s200) parts.push(`${s200} 200w`)
+    if (s400) parts.push(`${s400} 400w`)
     return parts.join(', ') || undefined
   }
 
@@ -122,6 +136,6 @@ export const useMediaStore = defineStore('media', () => {
     items, years, timeline, total, loading, signedVersion, galleryDirty,
     markGalleryDirty, clearGalleryDirty,
     fetchMedia, fetchRandomMedia, fetchYears, fetchTimeline,
-    uploadMedia, removeMedia, getMediaUrl, prefetchUrls, thumbUrl, thumbSrcset,
+    uploadMedia, removeMedia, getMediaUrl, prefetchUrls, thumbUrl, bestThumbUrl, thumbSrcset,
   }
 })

@@ -177,6 +177,80 @@ export class FamiliesService {
     })
   }
 
+  /**
+   * 普通用户自助创建家庭组（不需要管理员）。
+   * 单组约束：已在某个家庭组时先退出再建，避免误操作丢掉原来的共享照片。
+   */
+  async createSelf(dto: CreateFamilyDto, userId: string) {
+    const name = String(dto?.name || '').trim()
+    if (!name) throw new BadRequestException('请填写家庭组名称')
+
+    const user = await this.users.findOne({
+      where: { id: userId },
+      select: { id: true, currentFamilyId: true },
+    })
+    if (!user) throw new NotFoundException('用户不存在')
+
+    if (user.currentFamilyId) {
+      const current = await this.families.findOne({ where: { id: user.currentFamilyId } })
+      throw new ConflictException(
+        `你已在「${current?.name || '某个家庭组'}」中，请先退出后再创建自己的家庭组`,
+      )
+    }
+
+    return this.dataSource.transaction(async (tx) => {
+      const family = await tx.save(tx.create(Family, { name, ownerId: userId }))
+      await tx.save(
+        tx.create(FamilyMember, {
+          familyId: family.id,
+          userId,
+          role: FamilyRole.OWNER,
+        }),
+      )
+      await tx.update(User, { id: userId }, { currentFamilyId: family.id })
+      this.logger.log(`用户 ${userId} 自建家庭组 ${family.name} (${family.id})`)
+      return family
+    })
+  }
+
+  /**
+   * 普通成员自助退出家庭组：其组内上传内容降为仅自己可见。
+   * 创建者不能直接退出（避免出现无人负责的组），需管理员解散。
+   */
+  async leaveSelf(userId: string) {
+    const user = await this.users.findOne({
+      where: { id: userId },
+      select: { id: true, currentFamilyId: true },
+    })
+    if (!user) throw new NotFoundException('用户不存在')
+    if (!user.currentFamilyId) throw new BadRequestException('你还没有加入任何家庭组')
+
+    const family = await this.findOne(user.currentFamilyId)
+    if (family.ownerId === userId) {
+      throw new BadRequestException('你是这个家庭组的创建者，不能直接退出；如需解散请联系管理员')
+    }
+
+    return this.dataSource.transaction(async (tx) => {
+      await tx.delete(FamilyMember, { familyId: family.id, userId })
+      await tx
+        .createQueryBuilder()
+        .update(User)
+        .set({ currentFamilyId: () => 'NULL' })
+        .where('id = :userId', { userId })
+        .execute()
+
+      await tx
+        .createQueryBuilder()
+        .update(Media)
+        .set({ visibility: 'PRIVATE' })
+        .where('uploaded_by = :userId AND family_id = :familyId', { userId, familyId: family.id })
+        .execute()
+
+      this.logger.log(`用户 ${userId} 主动退出家庭组 ${family.name}`)
+      return { familyId: family.id, left: true }
+    })
+  }
+
   async update(id: string, dto: UpdateFamilyDto) {
     const family = await this.findOne(id)
     if (dto.name) family.name = dto.name

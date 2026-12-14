@@ -117,6 +117,9 @@ export const familiesApi = {
   getMyFamily: () => api.get('/families/me'),
   createInvite: () => api.post('/families/me/invite'),
   joinByCode: (code) => api.post('/families/join', { code }),
+  // 普通用户自助建组 / 退出（单组约束：已在组内需先退出）
+  createMine: (name) => api.post('/families/mine', { name }),
+  leaveMine: () => api.post('/families/mine/leave'),
   create: (data) => api.post('/families', data),
   update: (id, data) => api.patch(`/families/${id}`, data),
   addMember: (id, userId) => api.post(`/families/${id}/members`, { userId }),

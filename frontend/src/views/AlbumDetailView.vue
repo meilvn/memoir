@@ -41,7 +41,7 @@
         </div>
         <p v-if="album.description" class="album-desc">{{ album.description }}</p>
         <p class="album-count">
-          共 {{ albumMedia.length }} 张照片
+          {{ mediaCountText }}
           <span v-if="dateRangeText" class="print-only-inline"> · {{ dateRangeText }}</span>
         </p>
       </div>
@@ -74,7 +74,7 @@
           <AppIcon name="edit" :size="14" />编辑
         </button>
         <button class="btn btn-primary" :disabled="adding" @click="openAdd">
-          <AppIcon name="plus" :size="14" />添加照片
+          <AppIcon name="plus" :size="14" />添加照片/视频
         </button>
       </div>
     </header>
@@ -95,19 +95,22 @@
               :class="{ selected: selected.has(m.id) }"
               @click="toggleSelect(m.id)"
             >
-              <img :src="mediaStore.getMediaUrl(m.thumbnailPath)" :alt="m.filename" loading="lazy" />
+              <img :src="candidateThumb(m)" :alt="m.filename" loading="lazy" />
+              <span v-if="m.mediaType === 'VIDEO'" class="add-video-badge">
+                <AppIcon name="play" :size="11" />
+              </span>
               <div v-if="selected.has(m.id)" class="add-check">
                 <AppIcon name="check" :size="16" />
               </div>
             </div>
           </div>
           <div v-else class="empty-state">
-            <p>所有照片都已添加到此相册</p>
+            <p>所有照片和视频都已添加到此相册</p>
           </div>
           <div class="modal-actions">
             <button class="btn btn-secondary" :disabled="savingAdd" @click="closeAdd">关闭</button>
             <button class="btn btn-primary" :disabled="!selected.size || savingAdd" @click="addSelected">
-              {{ savingAdd ? '添加中…' : `添加 ${selected.size} 张` }}
+              {{ savingAdd ? '添加中…' : `添加 ${selected.size} 项` }}
             </button>
           </div>
         </div>
@@ -123,7 +126,7 @@
       <div v-for="(media, i) in albumMedia" :key="media.id" class="media-card" v-focusable @click="openLightbox(i)">
         <div class="media-frame">
           <img
-            :src="mediaStore.getMediaUrl(printReady ? pickPrintThumb(media) : media.thumbnailPath)"
+            :src="albumThumb(media)"
             :alt="media.filename"
             :loading="printReady ? 'eager' : 'lazy'"
           />
@@ -182,7 +185,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useMediaStore } from '@/stores/media'
+import { useMediaStore, PLACEHOLDER, VIDEO_PLACEHOLDER } from '@/stores/media'
 import { albumsApi, mediaApi } from '@/api'
 import { useToast } from 'vue-toastification'
 import AppIcon from '@/components/AppIcon.vue'
@@ -214,6 +217,43 @@ const showAdd = ref(false)
 const adding = ref(false)
 const savingAdd = ref(false)
 const candidates = ref([])
+// 照片 / 视频分开统计，避免相册里明明有视频却写着“N 张照片”
+const photoCount = computed(() => albumMedia.value.filter((m) => m.mediaType !== 'VIDEO').length)
+const videoCount = computed(() => albumMedia.value.filter((m) => m.mediaType === 'VIDEO').length)
+const mediaCountText = computed(() => {
+  const total = albumMedia.value.length
+  if (!total) return '还没有照片或视频'
+  if (!videoCount.value) return `共 ${total} 张照片`
+  if (!photoCount.value) return `共 ${total} 段视频`
+  return `共 ${total} 项（${photoCount.value} 张照片 · ${videoCount.value} 段视频）`
+})
+
+// 统一取图：只认缩略图，视频绝不回退到原始 mp4（否则 <img> 会拿视频地址报错）
+function thumbOf(m, size) {
+  const isVideo = m?.mediaType === 'VIDEO'
+  const sized = m?.thumbnails?.[size]
+  if (sized) {
+    const url = mediaStore.getMediaUrl(sized)
+    if (url) return url
+  }
+  if (m?.thumbnailPath) {
+    const url = mediaStore.getMediaUrl(m.thumbnailPath)
+    if (url) return url
+  }
+  return isVideo ? VIDEO_PLACEHOLDER : PLACEHOLDER
+}
+
+function candidateThumb(m) {
+  return thumbOf(m, 's400')
+}
+
+function albumThumb(media) {
+  if (printReady.value) {
+    const printUrl = mediaStore.getMediaUrl(pickPrintThumb(media))
+    if (printUrl) return printUrl
+  }
+  return thumbOf(media, 's800')
+}
 const selected = ref(new Set())
 const showEdit = ref(false)
 const savingEdit = ref(false)
@@ -452,9 +492,9 @@ async function addSelected() {
     await loadAlbumMedia()
 
     if (failed === 0) {
-      toast.success(`已添加 ${ok} 张`)
+      toast.success(`已添加 ${ok} 项`)
     } else {
-      toast.warning(`成功 ${ok} 张，失败 ${failed} 张`)
+      toast.warning(`成功 ${ok} 项，失败 ${failed} 项`)
     }
     closeAdd()
   } catch {
@@ -645,6 +685,20 @@ async function addSelected() {
   padding: 4px;
 }
 
+/* 候选格右上角的视频角标：不放大图也能看出这是视频 */
+.add-video-badge {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  pointer-events: none;
+}
 .add-item {
   position: relative;
   aspect-ratio: 1;

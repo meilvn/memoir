@@ -80,7 +80,7 @@ const uploadDir = () => join(resolveDataDir(), 'uploads')
 const thumbDir = () => join(resolveDataDir(), 'thumbnails')
 const THUMB_WIDTH = 400
 // 多档缩略图长边宽度：200 小卡片 / 400 列表 / 800 灯箱 / 1600 详情高清
-const THUMB_SIZES = [200, 400, 800, 1600]
+const THUMB_SIZES = [200, 400, 800, 1600, 2400]
 const TRASH_RETENTION_DAYS = 30
 const EXPORT_MAX_ITEMS = 500
 

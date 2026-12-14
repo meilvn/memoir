@@ -31,7 +31,7 @@
       <section class="detail-stage" :class="{ 'is-video': media.mediaType === 'VIDEO' }">
         <img
           v-if="media.mediaType === 'PHOTO'"
-          :src="mediaStore.thumbUrl(media, 's1600')"
+          :src="mediaStore.bestThumbUrl(media) || undefined"
           :alt="media.filename"
           @click="openLightbox"
         />
@@ -254,7 +254,7 @@
                   class="story-extra"
                   @click="goMedia(m.id)"
                 >
-                  <img :src="mediaStore.getMediaUrl(m.thumbnailPath)" :alt="m.filename" />
+                  <img :src="mediaStore.getMediaUrl(m.thumbnailPath) || undefined" :alt="m.filename" />
                 </button>
               </div>
             </div>

@@ -507,18 +507,29 @@ watch([filterType, filterFav, activeTag, sortBy], async () => {
 })
 
 // 无限滚动：底部哨兵进入视口时加载更多
+// 哨兵带 v-if，加载时会销毁重建；因此必须在节点变化后重新 observe，
+// 否则观察器仍盯着已移除的旧节点，第二次之后永远不会再触发。
 function setupInfiniteScroll() {
-  if (!scrollSentinel.value) return
-  observer = new IntersectionObserver(
-    (entries) => {
-      if (entries[0].isIntersecting && hasMore.value && !loading.value) {
-        loadMedia(false)
-      }
-    },
-    { rootMargin: '200px' },
-  )
-  observer.observe(scrollSentinel.value)
+  const el = scrollSentinel.value
+  if (!el) return
+  if (!observer) {
+    observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore.value && !loading.value) {
+          loadMedia(false)
+        }
+      },
+      { rootMargin: '200px' },
+    )
+  }
+  observer.observe(el)
 }
+
+// 哨兵节点重建时（loading 切换、hasMore 变化）重绑到新节点
+watch(scrollSentinel, (el, prev) => {
+  if (prev && observer) observer.unobserve(prev)
+  if (el) setupInfiniteScroll()
+})
 
 async function loadTags() {
   try {

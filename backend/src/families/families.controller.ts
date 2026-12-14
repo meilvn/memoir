@@ -33,6 +33,20 @@ export class FamiliesController {
     return this.familiesService.findAll()
   }
 
+  /** 普通用户自助创建家庭组：已有家庭组时需先退出 */
+  @Post('mine')
+  @AuditLog('family', 'create_self')
+  createMine(@Body() dto: CreateFamilyDto, @CurrentUser() user: any) {
+    return this.familiesService.createSelf(dto, user.sub)
+  }
+
+  /** 普通成员自助退出家庭组：创建者需先解散，不能直接退出 */
+  @Post('mine/leave')
+  @AuditLog('family', 'leave_self')
+  leaveMine(@CurrentUser() user: any) {
+    return this.familiesService.leaveSelf(user.sub)
+  }
+
   @Get(':id')
   @Roles('ADMIN')
   findOne(@Param('id') id: string) {

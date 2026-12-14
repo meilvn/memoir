@@ -35,11 +35,26 @@ app.use(Toast, {
 app.directive('reveal', vReveal)
 app.directive('focusable', vFocusable)
 
-// Global image error handler: replace broken images with placeholder
+// 全局图片兜底：加载失败时换成占位图并打上 .is-broken（样式在 global.scss）
+// 不要写内联 opacity：内联样式在图片换地址重新加载成功后不会自动清除，
+// 会让图片永久半透明，看起来像蒙了一层灰。
 document.addEventListener('error', (e) => {
-  if (e.target.tagName === 'IMG') {
-    e.target.src = PLACEHOLDER
-    e.target.style.opacity = '0.5'
+  if (e.target.tagName !== 'IMG') return
+  const img = e.target
+  // 占位图自身失败时不再替换，避免死循环
+  if (img.dataset.fallbackApplied === '1') return
+  img.dataset.fallbackApplied = '1'
+  img.classList.add('is-broken')
+  img.src = PLACEHOLDER
+}, true)
+
+// 图片（重新）加载成功后清除失败态：覆盖“换签名重试 / Vue 更新 src”的场景
+document.addEventListener('load', (e) => {
+  if (e.target.tagName !== 'IMG') return
+  const img = e.target
+  if (img.classList.contains('is-broken')) {
+    img.classList.remove('is-broken')
+    delete img.dataset.fallbackApplied
   }
 }, true)
 
