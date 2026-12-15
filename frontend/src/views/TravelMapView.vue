@@ -597,4 +597,64 @@ onMounted(() => {
   font-size: 11px;
   color: var(--text-muted);
 }
+
+@media (max-width: $bp-mobile) {
+  .travel-map-page {
+    padding-bottom: calc(#{$space-6} + env(safe-area-inset-bottom));
+  }
+
+  .page-head {
+    align-items: stretch;
+    gap: $space-3;
+    margin-bottom: $space-4;
+  }
+
+  .page-title {
+    font-size: 30px;
+  }
+
+  .head-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+
+  .head-btn {
+    width: 100%;
+    justify-content: center;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+
+  .year-filter-bar {
+    display: block;
+    padding: 10px 12px;
+  }
+
+  .year-filter-label {
+    margin-bottom: 8px;
+  }
+
+  .year-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .year-pill {
+    flex: none;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .map-stage-section {
+    margin-bottom: $space-5;
+  }
+}
 </style>

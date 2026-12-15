@@ -281,11 +281,127 @@
       <span v-if="yearRangeLabel" class="year-badge">{{ yearRangeLabel }}</span>
       <span>拖拽旋转 · 滚轮缩放 · 点击城市看回忆</span>
     </div>
+
+    <!-- 手机端默认底部控制台：替代顶部两排按钮和桌面数据卡 -->
+    <transition name="mobile-dock-slide">
+      <div
+        v-if="isMobile && !webglFailed && !tourActive && !mobileSelected && validPlaces.length"
+        class="mobile-map-dock"
+      >
+        <div class="mobile-sheet-handle" />
+        <div class="dock-stats">
+          <div class="dock-ring">{{ provincePercent }}%</div>
+          <div class="dock-copy">
+            <strong>中国足迹 · {{ validPlaces.length }} 城</strong>
+            <span>{{ formattedDistance }} · {{ totalMediaCount }} 份回忆</span>
+          </div>
+          <span v-if="yearRangeLabel" class="dock-year">{{ yearRangeLabel }}</span>
+        </div>
+
+        <button
+          v-if="chronoPlaces.length >= 2"
+          type="button"
+          class="dock-primary"
+          @click="toggleTour"
+        >
+          <AppIcon name="play" :size="14" />
+          重走旅途
+        </button>
+
+        <div class="dock-actions">
+          <button
+            type="button"
+            :class="{ active: photoPinsMode }"
+            @click="photoPinsMode = !photoPinsMode"
+          >
+            <AppIcon name="image" :size="13" />
+            {{ photoPinsMode ? '标点模式' : '实景照' }}
+          </button>
+          <button type="button" :class="{ active: showArcs }" @click="toggleArcs">
+            <AppIcon name="sparkle" :size="13" />
+            航线
+          </button>
+          <button type="button" :class="{ active: autoRotate }" @click="toggleAutoRotate">
+            <AppIcon name="shuffle" :size="13" />
+            微旋
+          </button>
+          <button type="button" @click="resetCamera">
+            <AppIcon name="maximize" :size="13" />
+            重置
+          </button>
+        </div>
+      </div>
+    </transition>
+
+    <!-- 手机端选中城市底部卡：先预览，再进入完整城市页 -->
+    <transition name="mobile-sheet-slide">
+      <div
+        v-if="isMobile && !webglFailed && !tourActive && mobileSelected"
+        class="mobile-city-sheet"
+      >
+        <div class="mobile-sheet-handle" />
+        <button
+          type="button"
+          class="sheet-close"
+          aria-label="关闭城市信息"
+          @click="closeMobileCitySheet"
+        >
+          <AppIcon name="close" :size="15" />
+        </button>
+
+        <div class="sheet-head">
+          <div class="sheet-cover">
+            <img
+              v-if="mobileSelected.coverPath"
+              :src="mediaStore.getMediaUrl(mobileSelected.coverPath)"
+              :alt="mobileSelected.label"
+            />
+            <AppIcon v-else name="pin" :size="20" />
+          </div>
+          <div class="sheet-title-copy">
+            <p v-if="mobileSelected.province" class="sheet-province">{{ mobileSelected.province }}</p>
+            <h3 class="serif">{{ mobileSelected.label }}</h3>
+            <p class="sheet-count">
+              <span v-if="mobileSelected.photoCount">{{ mobileSelected.photoCount }} 张照片</span>
+              <span v-if="mobileSelected.photoCount && mobileSelected.videoCount"> · </span>
+              <span v-if="mobileSelected.videoCount">{{ mobileSelected.videoCount }} 段视频</span>
+              <span v-if="!mobileSelected.photoCount && !mobileSelected.videoCount">
+                {{ mobileSelected.count }} 份回忆
+              </span>
+            </p>
+          </div>
+        </div>
+
+        <p v-if="formatPlaceSpan(mobileSelected)" class="sheet-date">
+          {{ formatPlaceSpan(mobileSelected) }}
+        </p>
+
+        <div v-if="mobileSelected.districts?.length" class="sheet-districts">
+          <span
+            v-for="d in mobileSelected.districts.slice(0, 4)"
+            :key="d.name"
+            class="sheet-district"
+          >
+            {{ d.name }} {{ d.count }}
+          </span>
+        </div>
+
+        <div class="sheet-actions">
+          <button type="button" class="sheet-primary" @click="enterMobileCity">
+            查看全部回忆
+          </button>
+          <button type="button" class="sheet-secondary" @click="openMobileGallery(mobileSelected)">
+            画廊管理
+          </button>
+        </div>
+      </div>
+    </transition>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useRouter } from 'vue-router'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import chinaGeo from '@/assets/geo/china.json'
@@ -305,12 +421,17 @@ const props = defineProps({
 
 const emit = defineEmits(['select', 'hover'])
 
+const router = useRouter()
 const mediaStore = useMediaStore()
+const isMobile = ref(
+  typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches,
+)
+const mobileSelected = ref(null)
 const wrapRef = ref(null)
 const canvasHostRef = ref(null)
 
 const webglFailed = ref(false)
-const photoPinsMode = ref(true)
+const photoPinsMode = ref(!isMobile.value)
 const showArcs = ref(true)
 const autoRotate = ref(false)
 const hoveredPlace = ref(null)
@@ -337,7 +458,11 @@ const tourCurrentPlace = computed(() =>
 )
 
 const activeKey = computed(
-  () => tourCurrentPlace.value?.key || hoveredPlace.value?.key || props.highlightKey || '',
+  () => tourCurrentPlace.value?.key
+    || mobileSelected.value?.key
+    || hoveredPlace.value?.key
+    || props.highlightKey
+    || '',
 )
 
 // 足迹统计指标
@@ -1023,8 +1148,12 @@ function updateProjectedPins() {
 
   // 对邻近城市（如上海/杭州）做轻度防遮挡错位，地表锚点 (ax, ay) 始终锁定城市真实位置
   if (next.length > 1) {
-    const minDx = photoPinsMode.value ? 76 : 82
-    const minDy = photoPinsMode.value ? 74 : 32
+    const minDx = isMobile.value
+      ? (photoPinsMode.value ? 64 : 22)
+      : (photoPinsMode.value ? 76 : 82)
+    const minDy = isMobile.value
+      ? (photoPinsMode.value ? 64 : 22)
+      : (photoPinsMode.value ? 74 : 32)
     for (let pass = 0; pass < 3; pass++) {
       for (let i = 0; i < next.length; i++) {
         for (let j = i + 1; j < next.length; j++) {
@@ -1043,6 +1172,16 @@ function updateProjectedPins() {
           }
         }
       }
+    }
+  }
+
+  if (isMobile.value) {
+    const halfPinWidth = photoPinsMode.value ? 38 : 34
+    const topSafe = 64
+    const bottomSafe = mobileSelected.value ? 268 : 154
+    for (const item of next) {
+      item.x = Math.min(w - halfPinWidth - 6, Math.max(halfPinWidth + 6, item.x))
+      item.y = Math.min(h - bottomSafe, Math.max(topSafe, item.y))
     }
   }
 
@@ -1168,14 +1307,38 @@ function clearHoverCard() {
   updateProvinceStates()
 }
 
-// 点击城市：做一个 360ms 帅气俯冲推进，再跳入城市照片视频页
+// 点击城市：桌面端俯冲后直接跳转；手机端先弹出底部卡片，保留地图空间上下文
 function handleCityClick(place) {
   if (!place) return
   stopTour(false)
   hoveredPlace.value = null
+
+  if (isMobile.value && !tourActive.value) {
+    mobileSelected.value = place
+    focusCityCamera(place, 0.82, 360)
+    return
+  }
+
   focusCityCamera(place, 0.72, 360, () => {
     emit('select', place)
   })
+}
+
+function closeMobileCitySheet() {
+  mobileSelected.value = null
+}
+
+function enterMobileCity() {
+  const place = mobileSelected.value
+  if (!place) return
+  mobileSelected.value = null
+  emit('select', place)
+}
+
+function openMobileGallery(place) {
+  if (!place?.label) return
+  mobileSelected.value = null
+  router.push({ path: '/gallery', query: { place: place.label } })
 }
 
 // ===== 「重走旅途」自动飞行回放 =====
@@ -1201,6 +1364,7 @@ function flyToTourStop() {
 function startTour() {
   if (chronoPlaces.value.length < 2) return
   hoveredPlace.value = null
+  mobileSelected.value = null
   autoRotate.value = false
   tourActive.value = true
   tourIndex.value = 0
@@ -1346,11 +1510,18 @@ watch(
   },
 )
 
+function handleViewportChange(event) {
+  isMobile.value = event.matches
+  if (!event.matches) mobileSelected.value = null
+}
+
 onMounted(() => {
+  window.matchMedia('(max-width: 640px)').addEventListener('change', handleViewportChange)
   initThree()
 })
 
 onBeforeUnmount(() => {
+  window.matchMedia('(max-width: 640px)').removeEventListener('change', handleViewportChange)
   clearTimeout(tourTimer)
   if (rafId) cancelAnimationFrame(rafId)
   if (resizeObserver) resizeObserver.disconnect()
@@ -2061,19 +2232,277 @@ onBeforeUnmount(() => {
   transform: translate(-50%, 14px);
 }
 
+.mobile-map-dock,
+.mobile-city-sheet {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  z-index: 45;
+  border: 1px solid rgba(229, 221, 210, 0.95);
+  background: rgba(255, 253, 249, 0.97);
+  color: var(--text-primary, #2e2924);
+  border-radius: 22px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(14px);
+}
+
+.mobile-map-dock {
+  padding: 8px 12px 12px;
+}
+
+.mobile-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: #d8cbbE;
+  margin: 0 auto 9px;
+}
+
+.dock-stats {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 9px;
+}
+
+.dock-ring {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: conic-gradient(#c96f4a 9%, #ece2d7 0);
+  color: #a85635;
+  font-size: 9px;
+  font-weight: 800;
+
+  &::after {
+    content: '';
+    position: absolute;
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    background: #fff;
+  }
+}
+
+.dock-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  strong {
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  span {
+    font-size: 10px;
+    color: #8a7e72;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.dock-year {
+  margin-left: auto;
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #f1e7dd;
+  color: #a85635;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.dock-primary {
+  width: 100%;
+  min-height: 38px;
+  border: none;
+  border-radius: 13px;
+  background: #c96f4a;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.dock-actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 7px;
+
+  button {
+    min-height: 32px;
+    border: 1px solid #e5ddd2;
+    border-radius: 10px;
+    background: #fff;
+    color: #66584e;
+    font-size: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 0 4px;
+
+    &.active {
+      border-color: rgba(201, 111, 74, 0.45);
+      background: #f7e7dc;
+      color: #a85635;
+      font-weight: 700;
+    }
+  }
+}
+
+.mobile-city-sheet {
+  padding: 9px 14px calc(14px + env(safe-area-inset-bottom));
+  max-height: min(62%, 360px);
+  overflow-y: auto;
+}
+
+.sheet-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 50%;
+  background: #f1eae2;
+  color: #75685d;
+  display: grid;
+  place-items: center;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding-right: 34px;
+}
+
+.sheet-cover {
+  width: 68px;
+  height: 68px;
+  flex: none;
+  border-radius: 15px;
+  overflow: hidden;
+  background: linear-gradient(145deg, #8b8f8c, #4d5352);
+  color: rgba(255, 255, 255, 0.72);
+  display: grid;
+  place-items: center;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.sheet-title-copy {
+  min-width: 0;
+}
+
+.sheet-province {
+  margin: 0 0 2px;
+  font-size: 10px;
+  color: #9a887a;
+}
+
+.sheet-title-copy h3 {
+  margin: 0;
+  font-size: 23px;
+  line-height: 1.1;
+}
+
+.sheet-count {
+  margin: 5px 0 0;
+  font-size: 11px;
+  color: #75685d;
+}
+
+.sheet-date {
+  margin: 10px 0 0;
+  font-size: 10px;
+  color: #8a7e72;
+}
+
+.sheet-districts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.sheet-district {
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: #f1eae2;
+  color: #66584e;
+  font-size: 10px;
+}
+
+.sheet-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 13px;
+}
+
+.sheet-primary,
+.sheet-secondary {
+  min-height: 39px;
+  border-radius: 13px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.sheet-primary {
+  flex: 1.45;
+  border: none;
+  background: #c96f4a;
+  color: #fff;
+}
+
+.sheet-secondary {
+  flex: 1;
+  border: 1px solid #e5ddd2;
+  background: #fff;
+  color: #a85635;
+}
+
+.mobile-dock-slide-enter-active,
+.mobile-dock-slide-leave-active,
+.mobile-sheet-slide-enter-active,
+.mobile-sheet-slide-leave-active {
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mobile-dock-slide-enter-from,
+.mobile-dock-slide-leave-to,
+.mobile-sheet-slide-enter-from,
+.mobile-sheet-slide-leave-to {
+  opacity: 0;
+  transform: translateY(18px);
+}
+
 @media (max-width: $bp-mobile) {
   .china-map-3d {
-    height: 430px;
+    height: clamp(500px, 62svh, 600px);
+    border-radius: 20px;
   }
 
-  .stats-hud {
-    display: none;
-  }
-
-  .hover-card {
-    display: none;
-  }
-
+  .map-toolbar,
+  .stats-hud,
+  .hover-card,
   .map-footnote {
     display: none;
   }
@@ -2081,6 +2510,24 @@ onBeforeUnmount(() => {
   .tour-bar {
     flex-wrap: wrap;
     padding: 10px;
+  }
+
+  /* 城市密集时默认只保留发光圆点，选中后再显示完整胶囊，避免标签互相压住 */
+  .map-pin-anchor.mode-gold:not(.active) .gold-pill {
+    width: 15px;
+    height: 15px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+
+    .gold-city,
+    .gold-num {
+      display: none;
+    }
+
+    &::after {
+      display: none;
+    }
   }
 }
 </style>

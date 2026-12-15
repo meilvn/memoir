@@ -705,4 +705,143 @@ onMounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+@media (max-width: $bp-mobile) {
+  .travel-city-page {
+    padding-bottom: calc(#{$space-6} + env(safe-area-inset-bottom));
+  }
+
+  .city-head {
+    align-items: stretch;
+    gap: $space-3;
+    margin-bottom: $space-4;
+    padding-bottom: $space-3;
+  }
+
+  .page-title {
+    font-size: 30px;
+  }
+
+  .head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .head-btn {
+    flex: 1 1 150px;
+    min-height: 40px;
+    justify-content: center;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+
+  .district-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin-bottom: $space-3;
+    padding-bottom: 3px;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .district-chip {
+    flex: none;
+    min-height: 34px;
+    white-space: nowrap;
+  }
+
+  .filter-bar {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: $space-4;
+  }
+
+  .type-tabs {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .type-tab {
+    flex: none;
+    min-height: 36px;
+    padding: 7px 11px;
+    white-space: nowrap;
+  }
+
+  .sort-select {
+    flex: none;
+    width: 112px;
+    min-height: 36px;
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+
+  .city-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+
+  .memory-media {
+    aspect-ratio: 1 / 1;
+  }
+
+  .memory-body {
+    padding: 8px 9px 9px;
+    gap: 4px;
+  }
+
+  .memory-summary {
+    display: none;
+  }
+
+  .memory-date,
+  .detail-link {
+    font-size: 10px;
+  }
+
+  .detail-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+  }
+
+  .type-pill,
+  .district-pill {
+    padding: 3px 7px;
+    font-size: 9px;
+    max-width: 52%;
+  }
+
+  .play-circle {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+@media (max-width: 380px) {
+  .type-tab {
+    padding: 7px 9px;
+
+    svg {
+      display: none;
+    }
+  }
+
+  .sort-select {
+    width: 104px;
+    font-size: 11px;
+  }
+}
 </style>

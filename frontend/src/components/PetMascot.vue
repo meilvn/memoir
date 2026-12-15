@@ -163,7 +163,12 @@ function onViewportResize() {
 // 面板状态 → 表情：thinking 持续摇头，speaking 复用 happy
 const STATE_MAP = { thinking: 'thinking', speaking: 'happy', idle: 'idle', happy: 'happy', shy: 'shy', dizzy: 'dizzy', sleep: 'sleep' }
 
-const visible = computed(() => authStore.isLoggedIn && route.name !== 'login' && route.name !== 'register')
+const visible = computed(() => {
+  if (!authStore.isLoggedIn || route.name === 'login' || route.name === 'register') return false
+  // 手机地图已有底部控制台，避免全局悬浮小陶遮挡城市卡和操作按钮
+  if (isMobile.value && (route.name === 'TravelMap' || route.name === 'TravelCity')) return false
+  return true
+})
 
 let idleTimer = null
 let wiggleTimer = null
