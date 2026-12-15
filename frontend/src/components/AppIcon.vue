@@ -87,6 +87,8 @@ const ICONS = {
   cast: { paths: ['M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6', 'M2 12a9 9 0 0 1 8 8', 'M2 16a5 5 0 0 1 4 4', 'M2 20h.01'] },
   printer: { paths: ['M6 9V2h12v7', 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2'], rects: [{ x: 6, y: 14, width: 12, height: 8, rx: 1 }] },
   map: { paths: ['M1 6v16l7-4 8 4 7-4V2l-7 4-8-4-7 4z', 'M8 2v16', 'M16 6v16'] },
+  info: { circles: [{ cx: 12, cy: 12, r: 9 }], paths: ['M12 11v6', 'M12 7.6h.01'] },
+  send: { paths: ['M21 3L10 14', 'M21 3l-6.5 18-4-8-8-4L21 3z'] },
 }
 
 // 兼容 eye-off / eyeOff 两种写法：连字符转驼峰后再查表

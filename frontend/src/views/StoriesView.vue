@@ -151,7 +151,7 @@
 import { ref, onMounted } from 'vue'
 import { useMediaStore, VIDEO_PLACEHOLDER } from '@/stores/media'
 import { notesApi, mediaApi } from '@/api'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useToast } from 'vue-toastification'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import AppIcon from '@/components/AppIcon.vue'
@@ -163,6 +163,7 @@ import { useFamilyMembers } from '@/composables/useFamilyMembers'
 
 const mediaStore = useMediaStore()
 const router = useRouter()
+const route = useRoute()
 const toast = useToast()
 const { ensureLoaded: ensureFamilyMembers, getAuthor } = useFamilyMembers()
 
@@ -335,7 +336,38 @@ async function loadStories() {
 onMounted(() => {
   ensureFamilyMembers()
   loadStories()
+  openFromQuery()
 })
+
+// 从灯箱「写进故事」跳过来时带上 mediaId：直接以这张照片为封面开编辑框
+// 注意：不能用 ?mediaId= 传参 —— App.vue 的 router-view :key 是 fullPath，
+// 清 query 会导致本页整页重挂、编辑框刚打开就被重置。改用 history.state 一次性传值。
+async function openFromQuery() {
+  const state = window.history.state || {}
+  const mediaId = state.mediaId || (typeof route.query.mediaId === 'string' ? route.query.mediaId : '')
+  if (!mediaId) return
+  clearMediaId()
+  try {
+    const media = await mediaApi.getOne(mediaId)
+    if (media?.id) pickMedia(media)
+  } catch {
+    toast.error('这张照片没找到，可以手动选一张')
+  }
+}
+
+// 清掉一次性传参，避免刷新或前进后退时又弹一次
+// 只用 history.replaceState 改地址栏，不经过 router —— 避免 fullPath 变化触发整页重挂
+function clearMediaId() {
+  try {
+    const state = { ...(window.history.state || {}) }
+    delete state.mediaId
+    const url = new URL(location.href)
+    url.searchParams.delete('mediaId')
+    history.replaceState(state, '', url.pathname + (url.search || '') + url.hash)
+  } catch {
+    /* 忽略：history 不可写时不影响功能 */
+  }
+}
 
 function goDetail(mediaId) {
   router.push(`/media/${mediaId}`)
@@ -934,3 +966,4 @@ $delete-width: 84px;
   transform: translateY(0) scale(1);
 }
 </style>
+

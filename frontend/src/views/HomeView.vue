@@ -47,14 +47,16 @@
           >
             <!-- 用数组渲染图层：切换时追加一层，动画结束后只保留最后一层。
                  绝不要在 JS 里手动 insertBefore —— Vue 不知道它插入的节点，
-                 patch 时会把位置算错，导致旧图层越积越多。 -->
+                 patch 时会把位置算错，导致旧图层越积越多。
+                 src 走 getMediaUrl() 在渲染期取值：签名就绪后会自动重算，
+                 否则首帧拿到空串会触发 error 把图层删掉，导致首屏永远空白。 -->
             <img
               v-for="layer in heroLayers"
               :key="layer.key"
               :ref="(el) => setLayerRef(el, layer.key)"
               class="hero-photo-img"
               :class="{ 'is-current': layer.key === currentLayerKey }"
-              :src="layer.src"
+              :src="mediaStore.getMediaUrl(layer.thumbnailPath) || undefined"
               :alt="layer.alt"
               @error="onLayerError(layer.key)"
             />
@@ -83,6 +85,67 @@
         </div>
       </div>
     </header>
+
+    <!-- ===== 那年今天：首屏之后立刻给一张大照片，让进来就有东西看 ===== -->
+    <section v-if="bandItem" class="today-band">
+      <figure class="tb-hero" v-focusable @click="openBand">
+        <img :src="mediaStore.getMediaUrl(bandItem.thumbnailPath)" :alt="bandItem.filename" />
+        <div class="tb-shade" aria-hidden="true" />
+        <span class="tb-pill">
+          <AppIcon name="clock" :size="12" />
+          {{ bandPill }}
+        </span>
+        <figcaption class="tb-txt">
+          <h2 class="serif">{{ bandTitle }}</h2>
+          <p class="tb-meta">
+            <span>{{ formatDate(bandItem.takenAt) }}</span>
+            <template v-if="bandPlace"><i class="tb-sep" />{{ bandPlace }}</template>
+            <template v-if="bandIsOtd"><i class="tb-sep" />{{ bandCount }} 张</template>
+          </p>
+        </figcaption>
+        <button class="tb-cta" type="button" @click.stop="bandIsOtd ? goBandDay() : openBand()">
+          {{ bandIsOtd ? '看那一年' : '看看这张' }}<AppIcon name="arrowRight" :size="13" />
+        </button>
+      </figure>
+
+      <div class="tb-side">
+        <div class="tb-card">
+          <div class="tb-card-h">
+            <strong>今天</strong>
+            <em>{{ todayLabel }}</em>
+          </div>
+          <div v-if="todayMedia.length" class="tb-mini">
+            <button
+              v-for="(m, i) in todayMedia"
+              :key="m.id"
+              type="button"
+              class="tb-cell"
+              @click="openToday(i)"
+            >
+              <img :src="mediaStore.thumbUrl(m, 's400') || undefined" :alt="m.filename" loading="lazy" />
+              <span v-if="m.mediaType === 'VIDEO'" class="tb-vtag">视频</span>
+            </button>
+            <span v-if="todayMedia.length < 4" class="tb-cell more">
+              {{ todayMore }}
+            </span>
+          </div>
+          <p v-else class="tb-empty">
+            今天还没有新照片，<router-link to="/upload">随手传一张</router-link>
+          </p>
+          <div class="tb-card-f">
+            <span><b>{{ todayCount }}</b> 张 · 最近 {{ recentAgoText }}</span>
+            <router-link to="/gallery">查看 →</router-link>
+          </div>
+        </div>
+
+        <router-link v-if="nextMilestone" to="/milestones" class="tb-anniv">
+          <span class="tb-anniv-top"><AppIcon name="calendar" :size="12" /> 家庭纪念日</span>
+          <strong v-if="nextMilestone.isToday">就是今天</strong>
+          <strong v-else>还有 {{ nextMilestone.daysUntilNext }} 天</strong>
+          <p>{{ nextMilestone.title }}</p>
+        </router-link>
+      </div>
+    </section>
 
     <!-- ===== 快捷入口（保持原样） ===== -->
     <nav class="quick-nav">
@@ -176,8 +239,8 @@
     <!-- ===== 历史上的今天（保持原样） ===== -->
     <section v-if="otdLoading" class="on-this-day">
       <div class="section-head">
-        <h2>历史上的今天</h2>
-        <span class="eyebrow">On This Day</span>
+        <h2>那些年的今天</h2>
+        <span class="eyebrow">Those Years Today</span>
       </div>
       <div class="otd-grid">
         <SkeletonCard v-for="n in 4" :key="n" variant="media" />
@@ -186,8 +249,8 @@
 
     <section v-else-if="onThisDay.length" class="on-this-day">
       <div class="section-head">
-        <h2>历史上的今天</h2>
-        <span class="eyebrow">On This Day</span>
+        <h2>那些年的今天</h2>
+        <span class="eyebrow">Those Years Today</span>
       </div>
       <div class="otd-grid">
         <figure
@@ -518,6 +581,8 @@ function openCurrentPhoto() {
 function onLayerError(key) {
   const layer = heroLayers.value.find((l) => l.key === key)
   if (!layer) return
+  // 签名还没好时 src 是空的，这不算"图片坏了"，等签名回来会重新赋值
+  if (!mediaStore.getMediaUrl(layer.thumbnailPath)) return
   // 失败层移出数组（Vue 会移除对应 DOM）
   heroLayers.value = heroLayers.value.filter((l) => l.key !== key)
   layerRefs.delete(key)
@@ -532,7 +597,7 @@ function makeLayer(media) {
   return {
     key: `L${++layerSeq}`,
     mediaId: media.id,
-    src: mediaStore.getMediaUrl(media.thumbnailPath),
+    thumbnailPath: media.thumbnailPath,
     alt: media.filename || '',
   }
 }
@@ -898,6 +963,100 @@ function openPick(i) {
 function yearsAgo(dateStr) {
   if (!dateStr) return ''
   return new Date().getFullYear() - new Date(dateStr).getFullYear()
+}
+
+/* ===== 那年今天 / 今天（首屏照片版块）===== */
+const bandItem = computed(() => onThisDay.value[0] || recentMedia.value[0] || null)
+
+// 优先「那年今天」；库里还没有往年今天的照片时退化为最近一张，
+// 此时角标不能再说“0 年的今天”，改成“最近的回忆 · N 天前”。
+const bandIsOtd = computed(
+  () => !!bandItem.value && onThisDay.value.length > 0 && onThisDay.value[0].id === bandItem.value.id,
+)
+
+const bandPill = computed(() => {
+  const m = bandItem.value
+  if (!m) return ''
+  if (bandIsOtd.value) return `那年今天 · ${yearsAgo(m.takenAt)} 年的今天`
+  return `最近的回忆 · ${relAgo(m.takenAt)}`
+})
+
+// 距今天数：今天 / 昨天 / N 天前 / N 个月前 / N 年前
+function relAgo(dateStr) {
+  if (!dateStr) return ''
+  const then = new Date(dateStr)
+  const days = Math.floor((Date.now() - then.getTime()) / 86400000)
+  if (days <= 0) return '今天'
+  if (days === 1) return '昨天'
+  if (days < 30) return `${days} 天前`
+  if (days < 365) return `${Math.floor(days / 30)} 个月前`
+  return `${Math.max(1, Math.floor(days / 365))} 年前`
+}
+
+const bandTitle = computed(() => {
+  const m = bandItem.value
+  if (!m) return ''
+  const city = m.location?.city
+  const d = new Date(m.takenAt)
+  if (!bandIsOtd.value) {
+    const md = `${d.getMonth() + 1} 月 ${d.getDate()} 日`
+    return city ? `${city} · ${md}` : md
+  }
+  if (city) return `${city}的那一天`
+  return `${d.getMonth() + 1} 月里的一天`
+})
+
+const bandPlace = computed(() => {
+  const loc = bandItem.value?.location
+  if (!loc) return ''
+  return [loc.city, loc.district, loc.place || loc.name].filter(Boolean).join(' · ')
+})
+
+// 同一年同一天到底有几张：用已经拿到的往年今天列表算，最少算它自己
+const bandCount = computed(() => {
+  const m = bandItem.value
+  if (!m) return 0
+  const y = new Date(m.takenAt).getFullYear()
+  const n = onThisDay.value.filter((x) => new Date(x.takenAt).getFullYear() === y).length
+  return Math.max(n, 1)
+})
+
+function isSameDay(dateStr, ref = new Date()) {
+  if (!dateStr) return false
+  const d = new Date(dateStr)
+  return d.getFullYear() === ref.getFullYear()
+    && d.getMonth() === ref.getMonth()
+    && d.getDate() === ref.getDate()
+}
+
+const todayAll = computed(() => recentMedia.value.filter((m) => isSameDay(m.takenAt)))
+const todayMedia = computed(() => todayAll.value.slice(0, 3))
+const todayCount = computed(() => todayAll.value.length)
+const todayLabel = computed(() => {
+  const d = new Date()
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日`
+})
+const todayMore = computed(() => `还有 ${Math.max(todayCount.value - 3, 1)} 张`)
+const recentAgoText = computed(() => {
+  const t = recentMedia.value[0]?.takenAt
+  if (!t) return ''
+  return isSameDay(t) ? '今天' : formatDate(t)
+})
+
+function openBand() {
+  if (!bandItem.value) return
+  router.push(`/media/${bandItem.value.id}`)
+}
+
+function goBandDay() {
+  if (!bandItem.value) return
+  const d = new Date(bandItem.value.takenAt)
+  router.push(`/gallery/${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`)
+}
+
+function openToday(i) {
+  const m = todayMedia.value[i]
+  if (m) router.push(`/media/${m.id}`)
 }
 
 function openOtd(i) {
@@ -1484,6 +1643,230 @@ onUnmounted(() => {
 @media (prefers-reduced-motion: reduce) {
   .hero-nav {
     transition: none;
+  }
+}
+
+/* ===== 那年今天：首屏照片版块 ===== */
+.today-band {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: $space-5;
+  margin: 0 auto $space-6;
+  max-width: 1240px;
+  padding: 0 $space-6;
+}
+
+.tb-hero {
+  position: relative;
+  margin: 0;
+  height: 400px;
+  border-radius: $radius-xl;
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: 0 18px 44px rgba(60, 40, 28, 0.16);
+  transition: $transition;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.5s $ease-out;
+  }
+
+  &:hover img { transform: scale(1.02); }
+  &:hover .tb-cta { background: rgba(255, 255, 255, 0.26); }
+}
+
+.tb-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(20, 14, 10, 0.18) 0%, rgba(20, 14, 10, 0) 34%, rgba(20, 14, 10, 0.62) 100%);
+}
+
+.tb-pill {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: $radius-full;
+  background: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  color: #fff;
+  font-size: $text-xs;
+  letter-spacing: 0.02em;
+}
+
+.tb-txt {
+  position: absolute;
+  left: 24px;
+  right: 130px;
+  bottom: 20px;
+  color: #fff;
+
+  h2 {
+    font-family: $font-serif;
+    font-size: $text-3xl;
+    font-weight: 600;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+    text-shadow: 0 2px 16px rgba(0, 0, 0, 0.35);
+  }
+}
+
+.tb-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  font-size: $text-sm;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.tb-sep {
+  width: 1px;
+  height: 11px;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.tb-cta {
+  position: absolute;
+  right: 20px;
+  bottom: 18px;
+  height: 36px;
+  padding: 0 15px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: $radius-full;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
+  color: #fff;
+  font-size: $text-sm;
+  font-weight: 600;
+  cursor: pointer;
+  transition: $transition-fast;
+}
+
+.tb-side {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+  min-width: 0;
+}
+
+.tb-card {
+  background: $bg-card;
+  border: 1px solid $border;
+  border-radius: $radius-lg;
+  padding: $space-4;
+}
+
+.tb-card-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: $space-3;
+
+  strong { font-family: $font-serif; font-size: $text-lg; font-weight: 600; }
+  em { font-style: normal; font-size: $text-xs; color: $text-muted; }
+}
+
+.tb-mini {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.tb-cell {
+  position: relative;
+  height: 76px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  background: $bg-light;
+
+  img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  &.more {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: $primary-ghost;
+    color: $primary-text;
+    font-size: $text-xs;
+    cursor: default;
+  }
+}
+
+.tb-vtag {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 0.6rem;
+}
+
+.tb-empty {
+  font-size: $text-sm;
+  color: $text-muted;
+  line-height: 1.7;
+
+  a { color: $primary-text; }
+}
+
+.tb-card-f {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: $space-3;
+  font-size: $text-xs;
+  color: $text-muted;
+
+  b { color: $primary-text; font-weight: 600; }
+  a { color: $primary-text; }
+}
+
+.tb-anniv {
+  display: block;
+  padding: $space-4;
+  border-radius: $radius-lg;
+  border: 1px solid #ebd3c3;
+  background: linear-gradient(150deg, #fdf3ed, #f6e6da);
+  text-decoration: none;
+
+  .tb-anniv-top {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: $text-xs;
+    letter-spacing: 0.05em;
+    color: $primary-text;
+  }
+
+  strong {
+    display: block;
+    margin: 10px 0 3px;
+    font-family: $font-serif;
+    font-size: $text-xl;
+    font-weight: 600;
+    color: #7a3a22;
+  }
+
+  p {
+    font-size: $text-xs;
+    color: #8a6a58;
   }
 }
 
@@ -2078,6 +2461,23 @@ onUnmounted(() => {
 
 /* ===== 响应式 ===== */
 @media (max-width: 900px) {
+  /* 那年今天：平板/手机堆叠成上下 */
+  .today-band {
+    grid-template-columns: minmax(0, 1fr);
+    gap: $space-4;
+    padding: 0 $space-4;
+  }
+
+  .tb-hero { height: 320px; }
+
+  .tb-txt h2 { font-size: $text-2xl; }
+
+  .tb-side { flex-direction: row; }
+
+  .tb-card { flex: 1; }
+
+  .tb-anniv { flex: 0 0 180px; }
+
   .hero {
     min-height: auto;
   }
@@ -2139,6 +2539,29 @@ onUnmounted(() => {
 }
 
 @media (max-width: $bp-mobile) {
+  /* 那年今天：手机上大图压到 240，右侧两卡上下排 */
+  .today-band { margin-bottom: $space-5; }
+
+  .tb-hero { height: 240px; border-radius: $radius-lg; }
+
+  .tb-pill { top: 12px; left: 12px; height: 25px; font-size: 0.7rem; }
+
+  .tb-txt {
+    left: 14px;
+    right: 14px;
+    bottom: 14px;
+
+    h2 { font-size: $text-xl; margin-bottom: 5px; }
+  }
+
+  .tb-meta { font-size: $text-xs; gap: 7px; }
+
+  .tb-cta { display: none; }
+
+  .tb-side { flex-direction: column; }
+
+  .tb-anniv { flex: none; }
+
   .hero {
     padding: $space-5 0 $space-4;
     border-radius: $radius-md;
@@ -2248,3 +2671,4 @@ onUnmounted(() => {
   color: var(--primary-text);
 }
 </style>
+
