@@ -16,9 +16,9 @@
     <div v-else-if="timeline.length" class="timeline-container">
       <div v-for="group in timelineGroups" :key="group.year" class="timeline-year">
         <div class="year-header" v-focusable @click="toggleYear(group.year)">
-          <span class="year-dot"></span>
+          <span class="year-dot" :class="{ collapsed: !isYearExpanded(group.year) }"></span>
           <h2 class="year-title serif">{{ group.year }} 年</h2>
-          <span class="year-count">{{ group.count }} 张</span>
+          <span class="year-count">{{ group.count }} 项</span>
           <span class="year-arrow" :class="{ open: isYearExpanded(group.year) }">
             <AppIcon name="chevronRight" :size="14" />
           </span>
@@ -32,7 +32,7 @@
             <div class="month-header">
               <span class="month-dot"></span>
               <h3 class="month-title">{{ mg.month }} 月</h3>
-              <span class="month-count">{{ mg.items.length }} 张</span>
+              <span class="month-count">{{ mg.items.length }} 项</span>
             </div>
             <div class="year-media">
               <div
@@ -52,7 +52,7 @@
             <!-- 当月照片较多时折叠，点击展开全部 -->
             <div v-if="mg.items.length > COLLAPSED_COUNT" class="month-more">
               <button class="more-btn" @click="toggleMonth(mg.year, mg.month)">
-                {{ isMonthExpanded(mg.year, mg.month) ? '收起' : `查看全部 ${mg.items.length} 张` }}
+                {{ isMonthExpanded(mg.year, mg.month) ? '收起' : `查看全部 ${mg.items.length} 项` }}
                 <AppIcon :name="isMonthExpanded(mg.year, mg.month) ? 'chevronUp' : 'chevronDown'" :size="13" />
               </button>
             </div>
@@ -261,17 +261,28 @@ function formatDuration(seconds) {
 }
 
 .timeline-container {
+  // 统一的左侧轨道宽度与轴线中心，年/月节点都相对这两个变量定位，避免偏移量不一致
+  --rail: 32px;
+  --axis-x: 8px;
+
   position: relative;
-  padding-left: $space-6;
+  padding-left: var(--rail);
 
   &::before {
     content: '';
     position: absolute;
-    left: 5px;
-    top: 6px;
-    bottom: 6px;
-    width: 1px;
-    background: linear-gradient(180deg, var(--primary), var(--border));
+    left: var(--axis-x);
+    top: 24px;
+    bottom: 24px;
+    width: 2px;
+    transform: translateX(-50%);
+    border-radius: 2px;
+    background: linear-gradient(
+      180deg,
+      #d9ccbe 0%,
+      #e7dfd5 78%,
+      rgba(231, 223, 213, 0) 100%
+    );
   }
 }
 
@@ -312,22 +323,23 @@ function formatDuration(seconds) {
 
 .year-dot {
   position: absolute;
-  left: -33px;
-  width: 11px;
-  height: 11px;
+  left: calc(var(--axis-x) - var(--rail));
+  top: 50%;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--primary);
-  box-shadow: 0 0 0 4px $primary-soft;
+  box-shadow: 0 0 0 5px rgba(var(--primary-rgb), 0.13);
+  transform: translate(-50%, -50%);
   z-index: 1;
-  animation: pulse-dot 3s ease-in-out infinite;
-}
+  transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
 
-@keyframes pulse-dot {
-  0%, 100% {
-    box-shadow: 0 0 0 4px $primary-soft;
-  }
-  50% {
-    box-shadow: 0 0 0 8px rgba(var(--primary-rgb), 0.05), 0 0 0 12px rgba(var(--primary-rgb), 0.02);
+  &.collapsed {
+    width: 12px;
+    height: 12px;
+    background: var(--bg-warm);
+    border: 2.5px solid var(--primary-light);
+    box-shadow: none;
   }
 }
 
@@ -357,21 +369,23 @@ function formatDuration(seconds) {
 }
 
 .month-header {
+  position: relative;
   display: flex;
   align-items: center;
   gap: $space-2;
   margin-bottom: $space-3;
-  padding-left: $space-3;
 }
 
 .month-dot {
   position: absolute;
-  left: -28px;
-  width: 7px;
-  height: 7px;
+  left: calc(var(--axis-x) - var(--rail));
+  top: 50%;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: var(--bg-card);
-  border: 2px solid var(--primary);
+  background: var(--bg-warm);
+  border: 2.5px solid var(--primary);
+  transform: translate(-50%, -50%);
   z-index: 1;
 }
 
@@ -391,7 +405,6 @@ function formatDuration(seconds) {
 
 /* 月份照片较多时的展开/收起 */
 .month-more {
-  padding-left: $space-5;
   margin-top: $space-3;
 }
 
@@ -420,7 +433,6 @@ function formatDuration(seconds) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: $space-3;
-  padding-left: $space-5;
 }
 
 .timeline-media-item {
@@ -495,7 +507,7 @@ function formatDuration(seconds) {
   display: flex;
   flex-direction: column;
   gap: $space-5;
-  padding-left: $space-6;
+  padding-left: 32px;
 }
 
 .loading-year {
@@ -508,7 +520,6 @@ function formatDuration(seconds) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: $space-3;
-  padding-left: $space-5;
 }
 
 .year-inline-loading {
@@ -544,6 +555,15 @@ function formatDuration(seconds) {
 @media (max-width: $bp-mobile) {
   .timeline-page {
     padding: $space-5 $space-4 $space-6;
+  }
+
+  .timeline-container {
+    --rail: 26px;
+    --axis-x: 7px;
+  }
+
+  .timeline-loading {
+    padding-left: 26px;
   }
 
   .year-media,
