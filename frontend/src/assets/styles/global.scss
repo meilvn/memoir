@@ -659,6 +659,10 @@ img.is-broken {
 // ===== Responsive =====
 // 手机 ≤640
 @media (max-width: $bp-mobile) {
+  html {
+    scroll-padding-bottom: calc(120px + env(safe-area-inset-bottom));
+  }
+
   .page-container,
   .main-content {
     padding: $space-4;
@@ -666,9 +670,9 @@ img.is-broken {
   .navbar {
     padding: 0 $space-4;
   }
-  // 为固定在底部的手机 Tab 留出占位，避免内容被遮挡
+  // 为固定底部 Tab 和贴边的小陶胶囊留出滚动空间，避免主按钮滚到底时被悬浮入口遮住
   .app-wrapper {
-    padding-bottom: 64px;
+    padding-bottom: calc(104px + env(safe-area-inset-bottom));
   }
 
   // 手机端小陶为底部抽屉，回到顶部按钮恢复贴右下角

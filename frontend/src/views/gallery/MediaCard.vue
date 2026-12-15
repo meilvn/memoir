@@ -7,7 +7,11 @@
       viewMode,
       { selectable: batchMode, selected },
     ]"
-    @click="batchMode ? emit('toggle-select', media, $event) : emit('open', index)"
+    @click="handleClick"
+    @touchstart.passive="startPress"
+    @touchmove.passive="cancelPress"
+    @touchend="cancelPress"
+    @touchcancel="cancelPress"
   >
     <div
       class="card-media"
@@ -87,7 +91,7 @@ const props = defineProps({
   viewMode: { type: String, default: 'masonry' },
 })
 
-const emit = defineEmits(['open', 'toggle-select', 'delete'])
+const emit = defineEmits(['open', 'toggle-select', 'delete', 'long-press'])
 
 const mediaStore = useMediaStore()
 const loaded = ref(false)
@@ -196,7 +200,46 @@ function onVideoReady(e) {
   e.target.play().catch(() => {})
 }
 
-onBeforeUnmount(clearHoverTimer)
+let pressTimer = null
+let suppressClick = false
+
+function clearPressTimer() {
+  if (pressTimer) {
+    clearTimeout(pressTimer)
+    pressTimer = null
+  }
+}
+
+function startPress() {
+  if (props.batchMode) return
+  suppressClick = false
+  clearPressTimer()
+  pressTimer = setTimeout(() => {
+    suppressClick = true
+    emit('long-press', props.media)
+    if (navigator.vibrate) navigator.vibrate(15)
+  }, 500)
+}
+
+function cancelPress() {
+  clearPressTimer()
+}
+
+function handleClick(event) {
+  if (suppressClick) {
+    event.stopPropagation()
+    event.preventDefault()
+    suppressClick = false
+    return
+  }
+  if (props.batchMode) emit('toggle-select', props.media, event)
+  else emit('open', props.index)
+}
+
+onBeforeUnmount(() => {
+  clearHoverTimer()
+  clearPressTimer()
+})
 
 function formatDate(dateStr) {
   if (!dateStr) return ''
@@ -260,10 +303,9 @@ function formatDuration(seconds) {
 
 /* ===== 触屏适配：没有 hover，操作按钮必须常驻 ===== */
 @media (hover: none) {
+  /* 触屏不常驻高干扰删除按钮；长按卡片进入批量选择，再统一删除 */
   .card-delete {
-    opacity: 1;
-    width: 32px;
-    height: 32px;
+    display: none;
   }
 
   .card-fav {

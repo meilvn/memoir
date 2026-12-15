@@ -18,8 +18,12 @@
 
     <div v-else-if="stories.length" class="stories-timeline">
       <div v-for="(story, i) in stories" :key="story.id" class="story-item" v-reveal="i * 60">
-        <div class="story-card card" v-focusable @click="goDetail(story.mediaId)"
-          @mousemove="onCardMove" @mouseleave="onCardLeave">
+        <div class="story-card card" v-focusable @click="onCardClick(story)"
+          @mousemove="onCardMove" @mouseleave="onCardLeave"
+          @touchstart.passive="startStoryPress(story)"
+          @touchmove.passive="cancelStoryPress"
+          @touchend="cancelStoryPress"
+          @touchcancel="cancelStoryPress">
           <div class="story-body">
             <div class="story-thumb">
               <img :src="mediaStore.getMediaUrl(story.media?.thumbnailPath)" :alt="story.media?.filename" />
@@ -148,7 +152,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useMediaStore, VIDEO_PLACEHOLDER } from '@/stores/media'
 import { notesApi, mediaApi } from '@/api'
 import { useRoute, useRouter } from 'vue-router'
@@ -339,6 +343,8 @@ onMounted(() => {
   openFromQuery()
 })
 
+onBeforeUnmount(clearStoryPressTimer)
+
 // 从灯箱「写进故事」跳过来时带上 mediaId：直接以这张照片为封面开编辑框
 // 注意：不能用 ?mediaId= 传参 —— App.vue 的 router-view :key 是 fullPath，
 // 清 query 会导致本页整页重挂、编辑框刚打开就被重置。改用 history.state 一次性传值。
@@ -399,8 +405,41 @@ function formatDate(dateStr) {
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`
 }
 
+let storyPressTimer = null
+let suppressStoryClick = false
+
+function clearStoryPressTimer() {
+  if (storyPressTimer) {
+    clearTimeout(storyPressTimer)
+    storyPressTimer = null
+  }
+}
+
+function startStoryPress(story) {
+  suppressStoryClick = false
+  clearStoryPressTimer()
+  storyPressTimer = setTimeout(() => {
+    suppressStoryClick = true
+    confirmDelete(story)
+    if (navigator.vibrate) navigator.vibrate(15)
+  }, 500)
+}
+
+function cancelStoryPress() {
+  clearStoryPressTimer()
+}
+
+function onCardClick(story) {
+  if (suppressStoryClick) {
+    suppressStoryClick = false
+    return
+  }
+  goDetail(story.mediaId)
+}
+
 // 删除故事
 function confirmDelete(story) {
+  clearStoryPressTimer()
   storyToDelete.value = story
   deleteDialogOpen.value = true
 }
@@ -592,15 +631,10 @@ $delete-width: 84px;
   }
 }
 
-// 触屏设备没有悬浮态，直接常驻显示
+// 触屏设备不常驻红色删除块；长按卡片后再走删除确认，避免误触和视觉干扰
 @media (hover: none) {
-  .story-body {
-    padding-right: $delete-width + $space-3;
-  }
-
   .story-delete {
-    opacity: 1;
-    transform: translateX(0);
+    display: none;
   }
 }
 
@@ -709,12 +743,6 @@ $delete-width: 84px;
   .story-delete {
     width: $delete-width-sm;
     font-size: 0.7rem;
-  }
-
-  @media (hover: none) {
-    .story-body {
-      padding-right: $delete-width-sm + $space-2;
-    }
   }
 }
 

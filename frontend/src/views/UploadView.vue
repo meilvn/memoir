@@ -238,13 +238,13 @@ const hasValid = computed(() => files.value.some((f) => f.size <= MAX_SIZE))
 const validCount = computed(() => files.value.filter((f) => f.size <= MAX_SIZE).length)
 
 // 手机/触屏设备：照片、视频分开入口；电脑端保持原有拖拽 + 单入口
-const isMobile = Boolean(
+const isMobile = computed(() => Boolean(
   typeof window !== 'undefined' &&
     !window.electronAPI &&
     (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ||
       window.matchMedia?.('(pointer: coarse)').matches),
-)
+))
 const mobilePickersRef = ref(null)
 const pickerWaiting = ref(false)
 let pickerTimer = null
@@ -272,12 +272,12 @@ function onMobileSelect(e) {
 }
 
 function onZoneClick() {
-  if (isMobile) return
+  if (isMobile.value) return
   triggerInput()
 }
 
 function triggerInput() {
-  if (isMobile) {
+  if (isMobile.value) {
     mobilePickersRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     return
   }
@@ -1157,6 +1157,7 @@ onBeforeUnmount(() => {
 
   .upload-actions {
     justify-content: stretch;
+    scroll-margin-bottom: 112px;
   }
 
   .upload-actions .btn {

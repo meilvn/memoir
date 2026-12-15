@@ -1332,6 +1332,11 @@ watch(() => props.index, () => {
   padding: $space-4 $space-6 $space-5;
 }
 
+/* 信息抽屉展开后，日期/尺寸已在抽屉顶部展示，避免同一屏重复 */
+.lightbox.info-open .lb-info {
+  display: none;
+}
+
 .lb-info {
   display: flex;
   align-items: center;
@@ -1459,11 +1464,16 @@ watch(() => props.index, () => {
   .lb-panel {
     width: auto;
     margin: 0;
-    max-height: 52vh;
+    max-height: 56vh;
     border-radius: 18px 18px 0 0;
     border-bottom: 0;
     padding: 16px 16px 18px;
     animation: lb-sheet-in 0.24s $ease-out;
+  }
+
+  /* 手机底部空间紧张：展开信息时整块底部条收起，关闭信息后仍可使用胶片条 */
+  .lightbox.info-open .lb-bottom {
+    display: none;
   }
 
   @keyframes lb-sheet-in {

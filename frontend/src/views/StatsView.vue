@@ -335,6 +335,25 @@ function goGalleryFilter(params) {
   gap: 6px;
 }
 
+@media (max-width: $bp-mobile) {
+  .head-row {
+    gap: $space-3;
+  }
+
+  .head-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .review-cta {
+    width: 100%;
+    justify-content: center;
+    padding-inline: 10px;
+    white-space: nowrap;
+  }
+}
+
 .eyebrow {
   font-size: $text-xs;
   letter-spacing: 0.18em;

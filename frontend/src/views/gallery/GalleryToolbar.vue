@@ -700,28 +700,69 @@ function onDateChange() {
   .search-input {
     width: 100%;
     max-width: none;
+    height: 42px;
 
     &:focus {
       width: 100%;
     }
   }
 
+  /* 类型筛选独占一行，避免“全部/照片/视频”被挤成竖排字 */
   .type-segment {
-    flex: 1;
+    flex: 1 1 100%;
+    width: 100%;
+    height: 42px;
     justify-content: space-between;
   }
 
   .seg-btn {
     flex: 1;
+    height: 34px;
     padding: 0 8px;
+    font-size: $text-sm;
   }
 
   .sort-dropdown {
-    flex-shrink: 0;
+    flex: 1 1 calc(50% - #{$space-2});
+  }
+
+  .sort-trigger {
+    width: 100%;
+    height: 40px;
+    justify-content: space-between;
+  }
+
+  .fav-filter {
+    flex: 1 1 calc(50% - #{$space-2});
+    height: 40px;
+    justify-content: center;
+  }
+
+  .view-toggle {
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .upload-split {
+    flex: 1 1 auto;
+    height: 40px;
+  }
+
+  .upload-main,
+  .upload-batch {
+    min-height: 40px;
   }
 
   .upload-batch span {
     display: none;
+  }
+
+  .date-clear,
+  .pill-clear {
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
   }
 
   .date-filter-bar {

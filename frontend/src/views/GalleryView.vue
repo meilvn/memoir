@@ -118,6 +118,7 @@
         @open="openLightbox"
         @toggle-select="toggleSelect"
         @delete="confirmDelete"
+        @long-press="enterBatchSelection"
       />
     </div>
 
@@ -135,6 +136,7 @@
           @open="openLightbox"
           @toggle-select="toggleSelect"
           @delete="confirmDelete"
+          @long-press="enterBatchSelection"
         />
       </div>
     </div>
@@ -782,6 +784,12 @@ function toggleBatchMode() {
   if (!batchMode.value) clearSelection()
 }
 
+function enterBatchSelection(media) {
+  if (!media?.id) return
+  batchMode.value = true
+  selectedIds.value = new Set([...selectedIds.value, media.id])
+}
+
 const allSelected = computed(
   () => sortedItems.value.length > 0 && selectedIds.value.size === sortedItems.value.length,
 )
@@ -966,7 +974,11 @@ async function executeDelete() {
 }
 
 .result-clear {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
   margin-left: $space-3;
+  padding: 4px 2px;
   border: none;
   background: none;
   color: var(--primary);
