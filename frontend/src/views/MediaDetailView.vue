@@ -1527,6 +1527,59 @@ async function executeDelete() {
   flex-shrink: 0;
 }
 
+/* ===== 一屏模式：整页不滚，只有右侧信息栏内滚 ===== */
+/* 媒体条件需与 global.scss 中 .app-wrapper.is-fit-viewport 保持一致；
+   宽或高不够时两边都不生效，自动回退到下面的常规整页滚动 */
+@media (min-width: 1025px) and (min-height: 640px) {
+  .media-detail-page {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+  }
+
+  .detail-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: stretch;
+    /* 唯一的行撑满可用高度，子项才有确定高度可分 */
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .detail-stage {
+    height: 100%;
+    min-height: 0;
+
+    img,
+    video {
+      max-height: 100%;
+    }
+  }
+
+  .detail-stage-skeleton {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .detail-panel {
+    /* 内容短时按内容高度收着，长了才在卡片内部滚动 */
+    align-self: start;
+    max-height: 100%;
+    min-height: 0;
+  }
+}
+
+/* 宽度够但高度太矮（如 1024×600 小窗）：一屏模式不生效，
+   此时也取消右栏的独立滚动，统一交给整页滚动，仍然只有一个滚动条 */
+@media (min-width: 1025px) and (max-height: 639px) {
+  .detail-panel {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
 /* ===== 平板及以下：回退上下堆叠 ===== */
 @media (max-width: 1024px) {
   .detail-layout {

@@ -114,4 +114,21 @@ const emit = defineEmits([
 .fade-leave-to {
   opacity: 0;
 }
+
+/* 手机：抬到顶部导航（底部 Tab）之上，并让出安全区，避免压住导航和小陶 */
+@media (max-width: $bp-mobile) {
+  .batch-bar {
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    z-index: 89;
+    max-width: calc(100vw - 24px);
+    padding: $space-2 $space-3;
+    gap: $space-2;
+    border-radius: $radius-lg;
+
+    .batch-btn {
+      padding: 6px 10px;
+      font-size: $text-xs;
+    }
+  }
+}
 </style>

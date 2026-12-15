@@ -92,7 +92,7 @@
             type="button"
             class="btn btn-ghost btn-sm leave-family-btn"
             :disabled="leavingFamily"
-            @click="leaveFamily"
+            @click="askLeaveFamily"
           >
             {{ leavingFamily ? '退出中…' : '退出家庭组' }}
           </button>
@@ -516,6 +516,16 @@
       confirm-text="确认删除"
       @confirm="executeDeleteBackup"
     />
+
+    <ConfirmDialog
+      v-model="leaveConfirmOpen"
+      title="退出家庭组"
+      message="退出后，你在这个家庭组上传的内容会变成仅自己可见。确定退出吗？"
+      confirm-text="确定退出"
+      cancel-text="再想想"
+      icon="logout"
+      @confirm="doLeaveFamily"
+    />
   </div>
 </template>
 
@@ -869,6 +879,7 @@ const joiningFamily = ref(false)
 const newFamilyName = ref('')
 const creatingFamily = ref(false)
 const leavingFamily = ref(false)
+const leaveConfirmOpen = ref(false)
 
 const canManageInvite = computed(() => {
   if (!myFamily.value?.family) return false
@@ -951,10 +962,13 @@ async function createMyFamily() {
   }
 }
 
-async function leaveFamily() {
+function askLeaveFamily() {
   if (leavingFamily.value) return
-  const ok = window.confirm('退出后，你在这个家庭组上传的内容会变成仅自己可见。确定退出吗？')
-  if (!ok) return
+  leaveConfirmOpen.value = true
+}
+
+async function doLeaveFamily() {
+  if (leavingFamily.value) return
   leavingFamily.value = true
   try {
     await familiesApi.leaveMine()

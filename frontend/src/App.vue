@@ -1,5 +1,5 @@
 <template>
-  <div class="app-wrapper">
+  <div class="app-wrapper" :class="{ 'is-fit-viewport': fitViewport }">
     <div class="loading-bar" :class="{ visible: loading }" />
     <AppNavbar v-if="showNavbar" :scrolled="isScrolled" />
     <FamilyStatusBar v-if="showNavbar" />
@@ -57,6 +57,8 @@ const route = useRoute()
 const router = useRouter()
 
 const showNavbar = computed(() => authStore.isLoggedIn && !route.meta.fullscreen)
+// 详情类页面一屏锁视口：页面自身不滚动，只有内部信息栏滚动（宽高不足时由样式层回退）
+const fitViewport = computed(() => !!route.meta.fitViewport)
 const showScrollTop = ref(false)
 const isScrolled = ref(false)
 const loading = ref(false)

@@ -53,17 +53,28 @@ function onKeydown(e) {
   }
 }
 
+let prevBodyOverflow = ''
+
 watch(
   () => props.modelValue,
   async (open) => {
-    if (!open) return
+    if (!open) {
+      document.body.style.overflow = prevBodyOverflow || ''
+      return
+    }
+    // 弹窗打开时锁住页面滚动，避免背景跟着滚
+    prevBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     await nextTick()
     cancelBtnRef.value?.focus()
   },
 )
 
 onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  if (props.modelValue) document.body.style.overflow = prevBodyOverflow || ''
+})
 </script>
 
 <style scoped lang="scss">

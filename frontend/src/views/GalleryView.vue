@@ -33,15 +33,12 @@
       v-model:batch-mode="batchMode"
       v-model:show-date-filter="showDateFilter"
       v-model:date-range="dateRange"
-      :active-tag="activeTag"
-      :has-active-filters="hasActiveFilters"
       @search-input="onKeywordInput"
       @clear-keyword="clearKeyword"
       @toggle-batch="toggleBatchMode"
       @upload="handleUpload"
-      @date-change="loadMedia"
+      @date-change="onFilterChange"
       @clear-date="clearDateFilter"
-      @reset="resetFilters"
     />
 
     <!-- 标签云 -->
@@ -66,39 +63,15 @@
       @cancel="clearSelection"
     />
 
-    <!-- 出镜家人筛选提示 -->
-    <div v-if="filterPersonId && !loading" class="result-bar">
-      出镜家人「<strong>{{ filterPersonName || '指定家人' }}</strong>」的回忆（共 {{ total }} 条）
-      <button class="result-clear" @click="clearPerson">清除</button>
-    </div>
-
-    <!-- 生效的标签筛选提示 -->
-    <div v-else-if="activeTag && !loading" class="result-bar">
-      标签「<strong>{{ activeTag }}</strong>」下的回忆
-      <button class="result-clear" @click="activeTag = ''">清除</button>
-    </div>
-
-    <!-- 地点筛选提示 -->
-    <div v-else-if="filterPlace && !loading" class="result-bar">
-      地点「<strong>{{ filterPlace }}</strong>」下的回忆（共 {{ total }} 条）
-      <button class="result-clear" @click="clearPlace">清除</button>
-    </div>
-
-    <!-- 年月筛选提示 -->
-    <div v-else-if="(filterYear || filterMonth) && !loading" class="result-bar">
-      <strong>{{ [filterYear ? `${filterYear} 年` : '', filterMonth ? `${filterMonth} 月` : ''].filter(Boolean).join(' ') }}</strong> 的回忆
-      <button class="result-clear" @click="clearYearMonth">清除</button>
-    </div>
-
-    <!-- 搜索结果提示条 -->
-    <div v-else-if="keyword && !loading" class="result-bar">
-      找到 <strong>{{ total }}</strong> 条与「{{ keyword }}」相关的回忆
-    </div>
-
-    <!-- AI 主题筛选提示条 -->
-    <div v-else-if="aiFilterActive && !loading" class="result-bar">
-      {{ aiFilterLabel }}
-      <button class="result-clear" @click="clearAiFilter">清除</button>
+    <!-- 常驻状态栏：文字随筛选变化、高度恒定，列表不会被顶动 -->
+    <div class="result-bar" :class="{ 'is-filtered': hasActiveFilters }">
+      <span class="result-text">
+        <template v-if="hasActiveFilters">
+          找到 <strong>{{ total }}</strong> 条 · {{ filterSummary }}
+        </template>
+        <template v-else>共 <strong>{{ total }}</strong> 条回忆</template>
+      </span>
+      <button v-if="hasActiveFilters" class="result-clear" @click="resetFilters">清除筛选</button>
     </div>
 
     <div v-if="loading" class="loading-grid">
@@ -310,7 +283,39 @@ const hasActiveFilters = computed(() => {
   )
 })
 
-// 视图偏好持久化
+// 当前生效的筛选条件，合成一句话放在常驻状态栏里
+const filterSummary = computed(() => {
+  const parts = []
+  const kw = keyword.value.trim()
+  if (kw) parts.push(`「${kw}」`)
+  if (filterType.value) parts.push(filterType.value === 'PHOTO' ? '照片' : '视频')
+  if (filterFav.value) parts.push('只看收藏')
+  if (activeTag.value) parts.push(`标签「${activeTag.value}」`)
+  if (filterPersonId.value) parts.push(`出镜家人「${filterPersonName.value || '指定家人'}」`)
+  if (filterPlace.value) parts.push(`地点「${filterPlace.value}」`)
+  if (filterYear.value || filterMonth.value) {
+    parts.push(
+      [filterYear.value ? `${filterYear.value} 年` : '', filterMonth.value ? `${filterMonth.value} 月` : '']
+        .filter(Boolean)
+        .join(' '),
+    )
+  }
+  if (dateRange.value.start || dateRange.value.end) {
+    parts.push(`${dateRange.value.start || '最早'} ~ ${dateRange.value.end || '今天'}`)
+  }
+  if (aiFilterActive.value) parts.push(aiFilterLabel.value)
+  return parts.join(' · ')
+})
+
+// 换筛选条件后回到列表顶部，避免停在原来的滚动位置看不到结果
+function scrollToTop() {
+  window.scrollTo(0, 0)
+}
+
+function onFilterChange() {
+  scrollToTop()
+  loadMedia(true)
+}
 try {
   const saved = JSON.parse(localStorage.getItem('gallery-prefs') || '{}')
   if (saved.viewMode) viewMode.value = saved.viewMode
@@ -401,7 +406,6 @@ async function applyRouteQuery(q = {}) {
     filterFav.value = qFav === 'true' || qFav === '1'
     activeTag.value = qTag
     dateRange.value = { start: qStart, end: qEnd }
-    if (qStart || qEnd) showDateFilter.value = true
     filterYear.value = qYear > 1900 && qYear < 3000 ? qYear : ''
     filterMonth.value = qMonth >= 1 && qMonth <= 12 ? qMonth : ''
     filterPlace.value = qPlace
@@ -492,6 +496,7 @@ watch(
     const nextQuery = serializeQuery(q)
     if (nextQuery === lastAppliedQuery) return
     await applyRouteQuery(q)
+    scrollToTop()
     await loadMedia(true)
   },
 )
@@ -505,7 +510,7 @@ onBeforeUnmount(() => {
 
 watch([filterType, filterFav, activeTag, sortBy], async () => {
   if (syncingQuery) return
-  await loadMedia(true)
+  onFilterChange()
 })
 
 // 无限滚动：底部哨兵进入视口时加载更多
@@ -550,33 +555,41 @@ function toggleTag(tag) {
 // 搜索输入防抖：停止输入 300ms 后再请求，避免每敲一个字都打接口
 function onKeywordInput() {
   if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => loadMedia(), 300)
+  debounceTimer = setTimeout(() => {
+    scrollToTop()
+    loadMedia()
+  }, 300)
 }
 
 function clearKeyword() {
   keyword.value = ''
+  scrollToTop()
   loadMedia()
 }
 
 function clearDateFilter() {
   dateRange.value = { start: '', end: '' }
+  scrollToTop()
   loadMedia()
 }
 
 function clearYearMonth() {
   filterYear.value = ''
   filterMonth.value = ''
+  scrollToTop()
   loadMedia()
 }
 
 function clearPlace() {
   filterPlace.value = ''
+  scrollToTop()
   loadMedia()
 }
 
 function clearPerson() {
   filterPersonId.value = ''
   filterPersonName.value = ''
+  scrollToTop()
   loadMedia()
 }
 
@@ -589,6 +602,7 @@ function clearAiFilter() {
   aiTag.value = ''
   sceneCategory.value = ''
   emotionalTone.value = ''
+  scrollToTop()
   loadMedia()
 }
 
@@ -614,6 +628,7 @@ async function resetFilters() {
     skipNextQueryWatch = true
     router.replace({ path: '/gallery' })
   }
+  scrollToTop()
   await loadMedia(true)
 }
 
@@ -957,31 +972,50 @@ async function executeDelete() {
   padding: 0 0 $space-8;
 }
 
-/* ===== 搜索结果提示 ===== */
+/* ===== 常驻状态栏（高度恒定，不因筛选出现/消失而跳动）===== */
 .result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-3;
+  height: 34px;
+  padding: 0 12px;
   margin-bottom: $space-4;
-  padding: $space-2 $space-4;
-  border-left: 2px solid var(--primary);
-  background: $primary-soft;
-  border-radius: 0 $radius-sm $radius-sm 0;
-  font-size: $text-sm;
+  border: 1px solid var(--border);
+  border-radius: $radius-sm;
+  background: var(--bg-light);
+  font-size: $text-xs;
   color: var(--text-secondary);
 
+  &.is-filtered {
+    border-color: rgba(var(--primary-rgb), 0.28);
+    background: $primary-soft;
+    color: var(--primary-text);
+  }
+
   strong {
-    color: var(--primary);
+    color: var(--primary-text);
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
 }
 
+.result-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .result-clear {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
-  margin-left: $space-3;
-  padding: 4px 2px;
+  min-height: 24px;
+  padding: 0 2px;
   border: none;
   background: none;
-  color: var(--primary);
+  color: var(--primary-text);
   font-size: $text-xs;
   font-family: inherit;
   cursor: pointer;
@@ -989,7 +1023,7 @@ async function executeDelete() {
   text-underline-offset: 3px;
 
   &:hover {
-    color: var(--primary-dark);
+    color: var(--primary);
   }
 }
 

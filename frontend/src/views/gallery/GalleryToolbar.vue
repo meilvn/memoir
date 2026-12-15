@@ -89,14 +89,69 @@
       >
         <AppIcon name="check" :size="15" />
       </button>
-      <button
-        class="view-toggle"
-        :class="{ active: showDateFilter }"
-        title="日期筛选"
-        @click="showDateFilter = !showDateFilter"
-      >
-        <AppIcon name="calendar" :size="15" />
-      </button>
+      <!-- 日期筛选：浮层承载，展开时不改变工具栏布局 -->
+      <div ref="dateWrapRef" class="date-dropdown">
+        <button
+          type="button"
+          class="view-toggle"
+          :class="{ active: showDateFilter || hasDateRange }"
+          :title="hasDateRange ? '已按日期筛选' : '日期筛选'"
+          aria-haspopup="dialog"
+          :aria-expanded="showDateFilter"
+          @click="toggleDatePopover"
+        >
+          <AppIcon name="calendar" :size="15" />
+        </button>
+        <transition name="fade">
+          <div v-if="showDateFilter" class="date-popover" role="dialog" aria-label="按拍摄日期筛选">
+            <div class="date-popover-head">
+              <span>按拍摄日期</span>
+              <button type="button" class="date-popover-close" title="关闭" @click="showDateFilter = false">
+                <AppIcon name="close" :size="13" />
+              </button>
+            </div>
+            <div class="date-quick">
+              <button
+                v-for="q in quickRanges"
+                :key="q.key"
+                type="button"
+                class="quick-chip"
+                :class="{ active: activeQuick === q.key }"
+                @click="applyQuick(q.key)"
+              >
+                {{ q.label }}
+              </button>
+            </div>
+            <div class="date-inputs">
+              <div class="date-field">
+                <label>开始</label>
+                <input
+                  v-model="dateRange.start"
+                  type="date"
+                  class="date-input"
+                  :max="todayStr"
+                  @change="onDateChange"
+                />
+              </div>
+              <span class="date-sep">—</span>
+              <div class="date-field">
+                <label>结束</label>
+                <input
+                  v-model="dateRange.end"
+                  type="date"
+                  class="date-input"
+                  :max="todayStr"
+                  @change="onDateChange"
+                />
+              </div>
+            </div>
+            <div class="date-popover-foot">
+              <span class="date-hint">{{ rangeHint }}</span>
+              <button type="button" class="date-clear" @click="clearDateRange">全部时间</button>
+            </div>
+          </div>
+        </transition>
+      </div>
       <!-- 合并快速上传与批量上传页为单一分段主按钮，避免双主按钮冲突 -->
       <div class="upload-split">
         <label class="upload-main" title="快速选择照片或视频上传">
@@ -112,36 +167,7 @@
       </div>
     </div>
 
-    <!-- 日期筛选器 -->
-    <transition name="fade">
-      <div v-if="showDateFilter" class="date-filter-bar">
-        <div class="date-inputs">
-          <div class="date-field">
-            <label>开始日期</label>
-            <input v-model="dateRange.start" type="date" class="date-input" @change="onDateChange" />
-          </div>
-          <span class="date-sep">—</span>
-          <div class="date-field">
-            <label>结束日期</label>
-            <input v-model="dateRange.end" type="date" class="date-input" @change="onDateChange" />
-          </div>
-        </div>
-        <button class="date-clear" @click="emit('clear-date')">清除</button>
-      </div>
-    </transition>
-
-    <!-- 激活的筛选标签 -->
-    <transition name="fade">
-      <div v-if="hasActiveFilters" class="filter-pills">
-        <span class="pill" v-if="keyword">关键词: {{ keyword }}</span>
-        <span class="pill" v-if="filterType">类型: {{ filterType === 'PHOTO' ? '照片' : '视频' }}</span>
-        <span class="pill" v-if="filterFav">仅收藏</span>
-        <span class="pill" v-if="activeTag">标签: {{ activeTag }}</span>
-        <span class="pill" v-if="dateRange.start || dateRange.end">日期: {{ dateRange.start || '早' }} ~ {{ dateRange.end || '今' }}</span>
-        <button class="pill-clear" @click="emit('reset')">清除全部</button>
-      </div>
-    </transition>
-  </header>
+    </header>
 </template>
 
 <script setup>
@@ -157,14 +183,11 @@ const batchMode = defineModel('batchMode')
 const showDateFilter = defineModel('showDateFilter')
 const dateRange = defineModel('dateRange')
 
-defineProps({
-  activeTag: { type: String, default: '' },
-  hasActiveFilters: { type: Boolean, default: false },
-})
-
+// 筛选条件不再在工具栏下方重复展示（会导致筛选区高度跳动），
+// 当前状态直接由控件自身的高亮/输入值表达
 const emit = defineEmits([
   'search-input', 'clear-keyword', 'toggle-batch', 'upload',
-  'date-change', 'clear-date', 'reset',
+  'date-change', 'clear-date',
 ])
 
 const typeOptions = [
@@ -182,6 +205,64 @@ const sortOptions = [
 const sortOpen = ref(false)
 const sortWrapRef = ref(null)
 
+/* ===== 日期筛选浮层 ===== */
+const dateWrapRef = ref(null)
+const activeQuick = ref('')
+const quickRanges = [
+  { key: '7d', label: '最近 7 天' },
+  { key: '30d', label: '最近 30 天' },
+  { key: 'thisYear', label: '今年' },
+  { key: 'lastYear', label: '去年' },
+  { key: 'all', label: '全部时间' },
+]
+
+function toISO(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+const todayStr = computed(() => toISO(new Date()))
+const hasDateRange = computed(() => Boolean(dateRange.value?.start || dateRange.value?.end))
+const rangeHint = computed(() =>
+  hasDateRange.value
+    ? `${dateRange.value.start || '最早'} ~ ${dateRange.value.end || '今天'}`
+    : '当前显示全部时间',
+)
+
+function toggleDatePopover() {
+  showDateFilter.value = !showDateFilter.value
+  if (showDateFilter.value) sortOpen.value = false
+}
+
+function applyQuick(key) {
+  activeQuick.value = key
+  if (key === 'all') {
+    dateRange.value = { start: '', end: '' }
+    emit('clear-date')
+    return
+  }
+  const today = new Date()
+  let start = new Date(today)
+  let end = new Date(today)
+  if (key === '7d') {
+    start.setDate(today.getDate() - 6)
+  } else if (key === '30d') {
+    start.setDate(today.getDate() - 29)
+  } else if (key === 'thisYear') {
+    start = new Date(today.getFullYear(), 0, 1)
+  } else if (key === 'lastYear') {
+    start = new Date(today.getFullYear() - 1, 0, 1)
+    end = new Date(today.getFullYear() - 1, 11, 31)
+  }
+  dateRange.value = { start: toISO(start), end: toISO(end) }
+  emit('date-change')
+}
+
+function clearDateRange() {
+  activeQuick.value = 'all'
+  dateRange.value = { start: '', end: '' }
+  emit('clear-date')
+}
+
 const activeSortLabel = computed(
   () => sortOptions.find((o) => o.value === sortBy.value)?.label || '最新优先',
 )
@@ -195,10 +276,15 @@ function onDocClick(e) {
   if (sortOpen.value && sortWrapRef.value && !sortWrapRef.value.contains(e.target)) {
     sortOpen.value = false
   }
+  if (showDateFilter.value && dateWrapRef.value && !dateWrapRef.value.contains(e.target)) {
+    showDateFilter.value = false
+  }
 }
 
 function onDocKeydown(e) {
-  if (e.key === 'Escape' && sortOpen.value) sortOpen.value = false
+  if (e.key !== 'Escape') return
+  if (sortOpen.value) sortOpen.value = false
+  if (showDateFilter.value) showDateFilter.value = false
 }
 
 onMounted(() => {
@@ -568,39 +654,106 @@ function onDateChange() {
   opacity: 0;
 }
 
-/* ===== 日期筛选器 ===== */
-.date-filter-bar {
-  display: flex;
-  align-items: center;
-  gap: $space-3;
-  padding: $space-3 $space-4;
-  background: var(--bg-card);
+/* ===== 日期筛选浮层 ===== */
+.date-dropdown {
+  position: relative;
+}
+
+.date-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 296px;
+  padding: $space-4;
   border: 1px solid var(--border);
   border-radius: $radius-md;
-  margin-bottom: $space-4;
-  animation: fade-up 0.3s ease;
+  background: var(--bg-card);
+  box-shadow: $shadow-md;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+}
+
+.date-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: $text-sm;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.date-popover-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: $radius-full;
+  background: var(--bg-light);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: $transition-fast;
+
+  &:hover {
+    color: var(--text-primary);
+    background: var(--border);
+  }
+}
+
+.date-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quick-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: $radius-full;
+  background: var(--bg-warm);
+  color: var(--text-secondary);
+  font-size: $text-xs;
+  font-family: inherit;
+  cursor: pointer;
+  transition: $transition-fast;
+
+  &:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  &.active {
+    background: $primary-soft;
+    border-color: var(--primary);
+    color: var(--primary-text);
+    font-weight: 600;
+  }
 }
 
 .date-inputs {
   display: flex;
-  align-items: center;
-  gap: $space-3;
-  flex: 1;
+  align-items: flex-end;
+  gap: $space-2;
 }
 
 .date-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex: 1;
+  min-width: 0;
 
   label {
-    font-size: $text-xs;
+    display: block;
+    margin-bottom: 3px;
+    font-size: 11px;
     color: var(--text-muted);
   }
 }
 
 .date-input {
-  padding: 6px 10px;
+  width: 100%;
+  padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: $radius-sm;
   background: var(--bg-warm);
@@ -617,54 +770,41 @@ function onDateChange() {
 
 .date-sep {
   color: var(--text-muted);
-  margin-top: 16px;
+  padding-bottom: 8px;
+}
+
+.date-popover-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-2;
+  padding-top: $space-2;
+  border-top: 1px dashed var(--border);
+}
+
+.date-hint {
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .date-clear {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: $text-sm;
+  flex-shrink: 0;
   padding: 4px 8px;
+  border: none;
+  background: none;
+  color: var(--primary-text);
+  font-size: $text-xs;
+  font-family: inherit;
+  cursor: pointer;
 
   &:hover {
-    color: var(--error);
-  }
-}
-
-/* ===== 筛选标签 ===== */
-.filter-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $space-2;
-  align-items: center;
-  padding: $space-3 0;
-  animation: fade-up 0.3s ease;
-}
-
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px $space-3;
-  background: $primary-soft;
-  color: var(--primary);
-  border-radius: $radius-full;
-  font-size: $text-xs;
-  font-weight: 500;
-}
-
-.pill-clear {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: $text-xs;
-  padding: 4px 8px;
-
-  &:hover {
-    color: var(--error);
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 }
 
@@ -758,24 +898,14 @@ function onDateChange() {
     display: none;
   }
 
-  .date-clear,
-  .pill-clear {
+  .date-popover {
+    width: min(300px, calc(100vw - 32px));
+  }
+
+  .date-clear {
     min-height: 32px;
     display: inline-flex;
     align-items: center;
-  }
-
-  .date-filter-bar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .date-inputs {
-    flex-direction: column;
-  }
-
-  .date-sep {
-    display: none;
   }
 }
 </style>

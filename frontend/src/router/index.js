@@ -77,6 +77,8 @@ const routes = [
     meta: {
       title: '媒体详情',
       requiresAuth: true,
+      // 详情页一屏锁视口：只允许右侧信息栏滚动，页面本身不再出现第二个滚动条
+      fitViewport: true,
       breadcrumb: [
         { label: '首页', to: '/' },
         { label: '回忆画廊', to: '/gallery' },

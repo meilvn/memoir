@@ -99,7 +99,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { CHINA_CITY_OPTIONS } from '@/data/chinaCities'
 import AppIcon from '@/components/AppIcon.vue'
 
@@ -157,17 +157,41 @@ function toInputDate(raw) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+const { modelValue } = props
+let prevBodyOverflow = ''
+
 watch(
   () => props.modelValue,
-  (open) => {
-    if (!open) return
+  async (open) => {
+    if (!open) {
+      document.body.style.overflow = prevBodyOverflow || ''
+      return
+    }
     dateStr.value = isBatch.value ? '' : toInputDate(props.initialDate)
     city.value = isBatch.value ? '' : (props.initialCity || '')
     district.value = isBatch.value ? '' : (props.initialDistrict || '')
     country.value = isBatch.value ? '' : (props.initialCountry || '')
     clearLocation.value = false
+    // 打开时锁住页面滚动，避免鼠标滚轮把背景带着一起动
+    prevBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    await nextTick()
+    document.getElementById('meta-date')?.focus()
   },
 )
+
+// Esc 关闭（保存中不响应，避免打断提交）
+function onKeydown(e) {
+  if (!props.modelValue || e.key !== 'Escape') return
+  e.preventDefault()
+  close()
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  if (props.modelValue) document.body.style.overflow = prevBodyOverflow || ''
+})
 
 function pickCity(c) {
   clearLocation.value = false
@@ -211,6 +235,10 @@ function submit() {
 
 .meta-modal-card {
   width: min(480px, 100%);
+  /* 矮窗口下也能整块滚动查看，而不是被裁掉半截 */
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: $space-6;
   cursor: default;
 }

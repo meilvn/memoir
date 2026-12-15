@@ -250,6 +250,39 @@ img.is-broken {
   margin: 0 auto;
 }
 
+// ===== 一屏锁视口（详情类页面）=====
+// 目的：页面本身永远不产生滚动条，滚动只发生在内容区内部，
+// 避免「页面一个滚动条 + 右侧信息栏一个滚动条」的双滚动。
+// 只有宽高都够时才锁；窄屏/矮屏回退成普通整页滚动（仍然只有一个滚动条）。
+@media (min-width: calc(#{$bp-tablet} + 1px)) and (min-height: 640px) {
+  .app-wrapper.is-fit-viewport {
+    height: 100vh;
+    height: 100dvh; // 移动端/桌面端动态视口，避免地址栏遮挡导致内容被裁
+    min-height: 0;
+    overflow: hidden;
+
+    .app-body {
+      flex: 1 1 auto;
+      min-height: 0; // 关键：不归零则子元素 overflow 失效，内层滚不起来
+      overflow: hidden;
+    }
+
+    .main-content {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: hidden;
+      padding-bottom: $space-5;
+    }
+
+    // 详情页里 footer 会挤占一屏高度，锁视口时隐藏
+    .footer {
+      display: none;
+    }
+  }
+}
+
 // ===== Navbar =====
 .navbar {
   display: flex;
