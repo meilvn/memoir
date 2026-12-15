@@ -656,5 +656,24 @@ onMounted(() => {
   .map-stage-section {
     margin-bottom: $space-5;
   }
+
+  /* 手机端标题与说明改为上下两行，避免 390px 下互相挤压 */
+  .section-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin-bottom: $space-4;
+
+    h2 {
+      font-size: 22px;
+      line-height: 1.35;
+      letter-spacing: 0;
+    }
+  }
+
+  .section-meta {
+    font-size: 12px;
+    line-height: 1.55;
+  }
 }
 </style>
