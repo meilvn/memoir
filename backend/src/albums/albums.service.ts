@@ -46,6 +46,11 @@ export class AlbumsService {
       qb.where(`(${parts.join(' OR ')})`, params)
     }
     const albums = await qb.getMany()
+    return this.decorate(albums, user)
+  }
+
+  // 列表与详情共用同一套"计数 + 自动封面"逻辑，避免列表有封面、详情却是 null
+  private async decorate(albums: Album[], user: ScopeUser) {
     if (!albums.length) return []
 
     // 从 album_media 统计每个相册的可见照片数与自动封面（未手工设置 coverPath 时取最新一张缩略图）
@@ -55,11 +60,14 @@ export class AlbumsService {
       .innerJoin(Media, 'm', 'm.id = am.media_id AND m.deleted_at IS NULL')
       .select('am.album_id', 'albumId')
       .addSelect('COUNT(DISTINCT am.media_id)', 'cnt')
+      .addSelect("SUM(CASE WHEN m.media_type = 'VIDEO' THEN 1 ELSE 0 END)", 'vid')
       .where('am.album_id IN (:...ids)', { ids })
       .groupBy('am.album_id')
     applyVisibility(countQb, 'm', user)
-    const countRows: Array<{ albumId: string; cnt: string | number }> = await countQb.getRawMany()
+    const countRows: Array<{ albumId: string; cnt: string | number; vid: string | number }> =
+      await countQb.getRawMany()
     const countMap = new Map(countRows.map((r) => [r.albumId, Number(r.cnt) || 0]))
+    const videoMap = new Map(countRows.map((r) => [r.albumId, Number(r.vid) || 0]))
 
     const needCoverIds = albums.filter((a) => !a.coverPath).map((a) => a.id)
     const coverMap = new Map<string, string>()
@@ -82,11 +90,24 @@ export class AlbumsService {
       }
     }
 
-    return albums.map((a) => ({
-      ...a,
-      coverPath: a.coverPath || coverMap.get(a.id) || null,
-      _count: countMap.get(a.id) || 0,
-    }))
+    return albums.map((a) => {
+      const total = countMap.get(a.id) || 0
+      const videos = videoMap.get(a.id) || 0
+      return {
+        ...a,
+        coverPath: a.coverPath || coverMap.get(a.id) || null,
+        _count: total,
+        _countPhoto: total - videos,
+        _countVideo: videos,
+      }
+    })
+  }
+
+  // 详情也带上计数与自动封面：前端详情页和列表页展示口径保持一致
+  async findOneWithMeta(id: string, user: ScopeUser) {
+    const album = await this.findOne(id, user)
+    const [decorated] = await this.decorate([album], user)
+    return decorated
   }
 
   async findOne(id: string, user: ScopeUser) {

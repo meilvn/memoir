@@ -23,7 +23,7 @@
         loading="lazy"
         :data-media-id="media.id"
         class="card-img"
-        :class="{ loaded, hidden: videoVisible }"
+        :class="{ loaded, hidden: videoReady }"
         @load="loaded = true"
         @error="onImgError"
       />
@@ -31,14 +31,15 @@
       <video
         v-if="media.mediaType === 'VIDEO'"
         ref="videoRef"
-        :src="videoVisible ? mediaStore.getMediaUrl(media.originalPath) : undefined"
+        :src="videoSrc"
         :data-media-id="media.id"
         :class="{ visible: videoVisible }"
         muted
         loop
         playsinline
-        preload="none"
+        preload="metadata"
         @loadeddata="onVideoReady"
+        @canplay="onVideoReady"
       />
     </div>
     <div v-if="batchMode" class="card-check" @click.stop="emit('toggle-select', media, $event)">
@@ -73,7 +74,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useMediaStore, PLACEHOLDER, VIDEO_PLACEHOLDER } from '@/stores/media'
 import AppIcon from '@/components/AppIcon.vue'
 import FavoriteButton from '@/components/FavoriteButton.vue'
@@ -92,9 +93,17 @@ const mediaStore = useMediaStore()
 const loaded = ref(false)
 const imgFailed = ref(false)
 const videoVisible = ref(false)
+// 视频真正解码出画面后才隐藏封面：否则悬停瞬间会先变成一块空白
+const videoReady = ref(false)
 const videoRef = ref(null)
+// 悬停热区延迟：鼠标只是划过时不拉流，避免一屏视频同时加载
+const HOVER_DELAY = 140
+let hoverTimer = null
 
 const isVideo = computed(() => props.media.mediaType === 'VIDEO')
+
+// 只在需要预览时才把原片地址给 video，平时保持空 src 不占用网络
+const videoSrc = computed(() => (videoVisible.value ? mediaStore.getMediaUrl(props.media.originalPath) : undefined))
 
 watch(
   () => props.media?.id,
@@ -130,24 +139,64 @@ function onImgError() {
 
 function startVideoPreview() {
   if (props.media.mediaType !== 'VIDEO') return
+  clearHoverTimer()
+  hoverTimer = setTimeout(() => {
+    hoverTimer = null
+    void beginPreview()
+  }, HOVER_DELAY)
+}
+
+async function beginPreview() {
   videoVisible.value = true
-  videoRef.value?.play().catch(() => {})
+  await nextTick()
+  const el = videoRef.value
+  if (!el) return
+  // 原片签名可能还没就绪（首次进入画廊）：补签一次再加载，否则 src 为空必然播不动
+  if (!el.getAttribute('src')) {
+    await mediaStore.prefetchUrls([props.media], ['originalPath'])
+    await nextTick()
+    if (!el.getAttribute('src')) {
+      videoVisible.value = false
+      return
+    }
+  }
+  try {
+    el.load()
+  } catch {
+    /* 老浏览器没有 load 也无妨 */
+  }
+  el.play().catch(() => {})
+}
+
+function clearHoverTimer() {
+  if (hoverTimer) {
+    clearTimeout(hoverTimer)
+    hoverTimer = null
+  }
 }
 
 function stopVideoPreview() {
+  clearHoverTimer()
   if (!videoVisible.value) return
   videoVisible.value = false
+  videoReady.value = false
   if (videoRef.value) {
     videoRef.value.pause()
-    videoRef.value.currentTime = 0
+    try {
+      videoRef.value.currentTime = 0
+    } catch {
+      /* seeking 到 0 偶发抛错，忽略 */
+    }
   }
 }
 
 function onVideoReady(e) {
-  if (videoVisible.value) {
-    e.target.play().catch(() => {})
-  }
+  if (!videoVisible.value) return
+  videoReady.value = true
+  e.target.play().catch(() => {})
 }
+
+onBeforeUnmount(clearHoverTimer)
 
 function formatDate(dateStr) {
   if (!dateStr) return ''

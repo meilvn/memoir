@@ -229,7 +229,10 @@ const MAX_SIZE = 500 * 1024 * 1024 // 500 MB（与后端 Multer 上限一致，�
 const MAX_COUNT = 50
 const PHOTO_CONCURRENCY = 2
 const PREVIEW_MAX_SIDE = 180
-const MAX_CANVAS_PREVIEW_FILES = 10 // 超过 10 张跳过前端画布解码预览，彻底避免手机端主线程卡顿
+// 预览分批策略：前 EAGER 个快速出图（首屏基本被占满），其余按慢节奏补齐，避免手机端一次性解码几十张
+const PREVIEW_EAGER_COUNT = 12
+const PREVIEW_SLOW_GAP_MS = 60
+const MOBILE_PREVIEW_LIMIT = 18 // 手机端最多生成 18 张预览，剩下的保留文件名占位
 
 const hasValid = computed(() => files.value.some((f) => f.size <= MAX_SIZE))
 const validCount = computed(() => files.value.filter((f) => f.size <= MAX_SIZE).length)
@@ -398,11 +401,15 @@ function makeVideoFramePreview(file) {
 }
 
 async function fillPreviewsSequentially(newItems, jobId) {
-  // 批量超过 10 个文件时直接显示轻量文件名占位，跳过前端解码，彻底避免手机卡死
-  if (files.value.length > MAX_CANVAS_PREVIEW_FILES) return
-  for (const item of newItems) {
+  // 不做"超过 N 个就整批跳过"的一刀切：先快出前 EAGER 个，剩下的慢慢补。
+  // 这样电脑端批量也有缩略图，手机端也不会一次性解码几十张把主线程压死。
+  const cap = isMobile.value ? MOBILE_PREVIEW_LIMIT : newItems.length
+  const queue = newItems.slice(0, cap)
+  for (let i = 0; i < queue.length; i++) {
     if (jobId !== thumbJobId || uploading.value) break
+    const item = queue[i]
     if (!files.value.some((f) => f.id === item.id)) continue
+    if (item.preview) continue
     const thumb = item.isVideo
       ? await makeVideoFramePreview(item.file)
       : await makeLightweightPreview(item.file)
@@ -412,8 +419,8 @@ async function fillPreviewsSequentially(newItems, jobId) {
       const target = files.value.find((f) => f.id === item.id)
       if (target) target.preview = thumb
     }
-    // 每张之间让出主线程一帧，保持手机页面可滑动、可点击
-    await new Promise((r) => setTimeout(r, 16))
+    // 前 EAGER 个之间只让出一帧尽快出图；之后放慢节奏，保证页面始终可滚动可点击
+    await new Promise((r) => setTimeout(r, i < PREVIEW_EAGER_COUNT ? 16 : PREVIEW_SLOW_GAP_MS))
   }
 }
 

@@ -49,12 +49,14 @@
           <figure class="lb-frame" :key="current?.id">
             <img
               v-if="current && current.mediaType === 'PHOTO'"
-              :src="mediaStore.bestThumbUrl(current) || undefined"
+              ref="imgRef"
+              :src="imageSrc || undefined"
               :alt="current.filename"
               class="lb-image"
-              :class="{ zoomed: zoomLevel > 1 }"
+              :class="{ zoomed: zoomLevel > 1, hd: hdReady }"
               :style="{ transform: `scale(${zoomLevel}) translate(${panX / zoomLevel}px, ${panY / zoomLevel}px)` }"
               draggable="false"
+              @load="onImageLoad"
               @click="onImageClick"
               @wheel="onWheel"
               @pointerdown="onPointerDown"
@@ -142,9 +144,16 @@ const visible = ref(props.modelValue)
 const slideshow = ref(false)
 const SLIDESHOW_MS = 4000
 const videoRef = ref(null)
+const imgRef = ref(null)
 const zoomLevel = ref(1)
 const panX = ref(0)
 const panY = ref(0)
+// 渐进式高清：先出中等档缩略图秒开，再把原图换上来（放大时才不糊）
+const hdUrl = ref('')
+const hdReady = ref(false)
+// 适配后的显示宽度（不受 transform 影响），用于把放大倍数压在原图真实像素之内
+const baseWidth = ref(0)
+let hdToken = 0
 let timer = null
 let isPanning = false
 let didPan = false
@@ -155,6 +164,24 @@ const touchDelta = ref(0)
 const isSwiping = ref(false)
 
 const current = computed(() => props.items[props.index])
+
+// 首屏用 s1600（体积约为 2400 档的一半）保证秒开；老数据没有 1600 再往下降
+const quickUrl = computed(() => {
+  const m = current.value
+  if (!m) return ''
+  return mediaStore.bestThumbUrl(m, ['s1600', 's2400', 's800', 's400'])
+})
+
+// 原图到位后就用原图，否则继续用缩略图
+const imageSrc = computed(() => hdUrl.value || quickUrl.value)
+
+// 最大放大倍数不超过原图真实像素，避免"用 2400px 的画 6000px 的框"
+const maxZoom = computed(() => {
+  const w = current.value?.width || 0
+  const base = baseWidth.value
+  if (!w || !base) return 4
+  return Math.max(1, Math.min(4, w / base))
+})
 
 // 底部缩略图条：以当前项为中心取 24 条，避免一次渲染上千张
 const stripItems = computed(() => {
@@ -240,6 +267,56 @@ function close() {
   emit('close')
 }
 
+// 记录适配后的显示宽度：clientWidth 不含 transform，缩放前后都稳定
+function onImageLoad(e) {
+  const el = e?.target
+  if (el && el.clientWidth) baseWidth.value = el.clientWidth
+}
+
+// 切换照片 / 关闭时重置高清与原图签名状态
+watch(
+  () => [props.index, props.modelValue, current.value?.id],
+  () => {
+    hdUrl.value = ''
+    hdReady.value = false
+    baseWidth.value = 0
+    zoomLevel.value = 1
+    panX.value = 0
+    panY.value = 0
+    if (props.modelValue && current.value?.mediaType === 'PHOTO') void loadHd()
+  },
+  { immediate: true },
+)
+
+// 后台把原图签好名、预加载完再替换 src；失败就安静地留在缩略图上
+async function loadHd() {
+  const media = current.value
+  if (!media) return
+  const token = ++hdToken
+  try {
+    await mediaStore.prefetchUrls([media], ['originalPath'])
+    if (token !== hdToken) return
+    const url = mediaStore.getMediaUrl(media.originalPath)
+    if (!url) return
+    // 已经是最清晰的一档就没必要再换
+    if (url === quickUrl.value) {
+      hdUrl.value = url
+      hdReady.value = true
+      return
+    }
+    const img = new Image()
+    img.decoding = 'async'
+    img.onload = () => {
+      if (token !== hdToken) return
+      hdUrl.value = url
+      hdReady.value = true
+    }
+    img.src = url
+  } catch {
+    /* 原图不可用：保留缩略图 */
+  }
+}
+
 function goDetail() {
   if (!current.value) return
   const id = current.value.id
@@ -247,12 +324,22 @@ function goDetail() {
   router.push(`/media/${id}`)
 }
 
-function downloadCurrent() {
-  if (!current.value) return
-  const url = mediaStore.getMediaUrl(current.value.originalPath)
+// 下载原图：先确保签名就绪，拿不到地址时明确提示，而不是静默跳回当前页
+async function downloadCurrent() {
+  const media = current.value
+  if (!media) return
+  let url = mediaStore.getMediaUrl(media.originalPath)
+  if (!url) {
+    await mediaStore.prefetchUrls([media], ['originalPath'])
+    url = mediaStore.getMediaUrl(media.originalPath)
+  }
+  if (!url) {
+    toast.error('原图地址还没准备好，请稍后重试')
+    return
+  }
   const a = document.createElement('a')
   a.href = url
-  a.download = current.value.filename
+  a.download = media.filename
   a.target = '_blank'
   document.body.appendChild(a)
   a.click()
@@ -371,18 +458,24 @@ function onImageClick() {
   }
   if (zoomLevel.value > 1) {
     resetZoom()
-  } else {
-    zoomLevel.value = 2.5
-    panX.value = 0
-    panY.value = 0
+    return
   }
+  // 放大倍数不超过"原图像素 / 适配显示宽度"，否则只是把缩略图拉大，越放越糊
+  const cap = maxZoom.value
+  if (cap <= 1.05) {
+    toast.info('这张已经是原始清晰度，不需要再放大')
+    return
+  }
+  zoomLevel.value = Math.min(2.5, cap)
+  panX.value = 0
+  panY.value = 0
 }
 
 function onWheel(e) {
   if (!current.value || current.value.mediaType !== 'PHOTO') return
   e.preventDefault()
   const delta = e.deltaY > 0 ? -0.3 : 0.3
-  zoomLevel.value = Math.max(1, Math.min(4, zoomLevel.value + delta))
+  zoomLevel.value = Math.max(1, Math.min(maxZoom.value, zoomLevel.value + delta))
   if (zoomLevel.value <= 1) resetZoom()
 }
 
@@ -443,7 +536,7 @@ function onTouchEnd() {
 
 function zoomBy(delta) {
   if (!current.value || current.value.mediaType !== 'PHOTO') return
-  zoomLevel.value = Math.max(1, Math.min(4, zoomLevel.value + delta))
+  zoomLevel.value = Math.max(1, Math.min(maxZoom.value, zoomLevel.value + delta))
   if (zoomLevel.value <= 1) resetZoom()
 }
 
@@ -589,8 +682,9 @@ watch(() => props.index, () => {
 
   &.zoomed {
     cursor: grab;
-    max-width: none;
-    max-height: none;
+    /* 不再放开 max-width：放大基于"适配后的显示尺寸"缩放，
+       否则会按自然尺寸排版再乘倍数，小图被硬撑成几倍尺寸反而更糊 */
+    will-change: transform;
   }
 
   &:active {

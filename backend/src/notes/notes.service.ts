@@ -48,11 +48,14 @@ export class NotesService {
     const note = await this.notesRepository.findOne({
       where: { mediaId },
     })
-    if (!note) throw new NotFoundException('该媒体暂无备注')
+    // 没有备注不是异常：返回 200 + exists:false，避免放映室/详情页每张图刷一条 404
+    if (!note) {
+      return { exists: false, mediaId, content: '', mood: null, tags: [], extraMediaIds: [], extraMedias: [] }
+    }
     // 附加照片 id 数组 → 查出完整媒体对象返回给前端展示
     const ids = (note.extraMediaIds || []).filter(Boolean)
     const extraMedias = ids.length ? await this.mediaRepository.findBy({ id: In(ids) }) : []
-    return { ...note, extraMedias }
+    return { ...note, exists: true, extraMedias }
   }
 
   async remove(id: string, userId: string) {

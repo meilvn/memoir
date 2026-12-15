@@ -113,7 +113,8 @@
             :class="{ selected: selectedIndex(m.id) > -1 }"
             @click="togglePick(m)"
           >
-            <img :src="mediaStore.getMediaUrl(m.thumbnailPath)" :alt="m.filename" />
+            <img :src="pickerThumb(m)" :alt="m.filename" />
+            <span v-if="m.mediaType === 'VIDEO'" class="picker-video-tag"><AppIcon name="film" :size="11" />视频</span>
             <span v-if="selectedIndex(m.id) > -1" class="picker-badge">{{ selectedIndex(m.id) + 1 }}</span>
           </button>
         </div>
@@ -148,7 +149,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { useMediaStore } from '@/stores/media'
+import { useMediaStore, VIDEO_PLACEHOLDER } from '@/stores/media'
 import { notesApi, mediaApi } from '@/api'
 import { useRouter } from 'vue-router'
 import { useToast } from 'vue-toastification'
@@ -194,6 +195,14 @@ const selected = ref([])
 
 function selectedIndex(id) {
   return selected.value.findIndex((m) => m.id === id)
+}
+
+// 选择器缩略图：视频没有封面时给"视频回忆"占位，而不是让 <img> 拿到空 src 变成"图片加载失败"
+function pickerThumb(m) {
+  if (m?.mediaType === 'VIDEO' && !m.thumbnails?.s400 && !m.thumbnailPath) {
+    return VIDEO_PLACEHOLDER
+  }
+  return mediaStore.thumbUrl(m, 's400') || VIDEO_PLACEHOLDER
 }
 
 function togglePick(m) {
@@ -855,6 +864,21 @@ $delete-width: 84px;
   align-items: center;
   justify-content: center;
   font-weight: 600;
+}
+
+.picker-video-tag {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .picker-footer {

@@ -185,7 +185,10 @@ export const mediaApi = {
 
 export const notesApi = {
   upsert: (data) => api.post('/notes', data),
-  findByMedia: (mediaId) => api.get(`/notes/${mediaId}`),
+  // 后端对"暂无备注"返回 200 + { exists: false }，这里统一归一化成 null，
+  // 让调用方沿用「没拿到 note 就显示编辑态」的旧逻辑，同时避免每张照片一条 404 噪音
+  findByMedia: (mediaId) =>
+    api.get(`/notes/${mediaId}`).then((data) => (data && data.exists === false ? null : data)),
   findMy: () => api.get('/notes/my'),
   getTags: () => api.get('/notes/tags'),
   remove: (id) => api.delete(`/notes/${id}`),

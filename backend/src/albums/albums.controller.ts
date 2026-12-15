@@ -30,7 +30,7 @@ export class AlbumsController {
 
   @Get(':id')
   findOne(@Param('id') id: string, @CurrentUser() user: any) {
-    return this.albumsService.findOne(id, user)
+    return this.albumsService.findOneWithMeta(id, user)
   }
 
   @Patch(':id')

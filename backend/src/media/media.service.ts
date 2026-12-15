@@ -613,12 +613,27 @@ export class MediaService implements OnApplicationBootstrap {
 
     if (dto.keyword?.trim()) {
       const kw = `%${dto.keyword.trim()}%`
+      const raw = dto.keyword.trim()
+      // 地点存的是 jsonb（SQLite 下 LIKE 不可靠），先在 JS 侧筛出命中的 media id，
+      // 让"搜南京"能搜到 location.city=南京 的照片，而不是只搜文件名/备注
+      const locRows = await this.mediaRepository.find({ select: { id: true, location: true } })
+      const placeIds = locRows
+        .filter((m) => {
+          const loc: any = m.location
+          if (!loc || typeof loc !== 'object') return false
+          const hay = [loc.city, loc.district, loc.country, loc.place, loc.name, loc.address]
+            .filter(Boolean)
+            .join(' ')
+          return hay.includes(raw)
+        })
+        .map((m) => m.id)
       qb.andWhere(
         new Brackets((w) => {
           w.where('m.filename LIKE :kw', { kw })
             .orWhere('n.content LIKE :kw', { kw })
             .orWhere('n.tags LIKE :kw', { kw })
             .orWhere('n.mood LIKE :kw', { kw })
+          if (placeIds.length) w.orWhere('m.id IN (:...placeIds)', { placeIds })
         }),
       )
     }

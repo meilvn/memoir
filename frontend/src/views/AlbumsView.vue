@@ -23,7 +23,7 @@
             <AppIcon name="image" :size="32" />
           </div>
           <div class="album-overlay">
-            <span class="album-count">{{ album._count }} 张</span>
+            <span class="album-count">{{ albumCountText(album) }}</span>
           </div>
         </div>
         <div class="album-info">
@@ -143,6 +143,19 @@ async function executeDelete() {
 
 function goDetail(id) {
   router.push(`/albums/${id}`)
+}
+
+// 相册里可能既有照片也有视频，统一叫"项"，不再一律写"张"
+function albumCountText(album) {
+  const total = album?._count || 0
+  if (!total) return '暂无回忆'
+  const videos = album?._countVideo
+  const photos = album?._countPhoto
+  if (typeof videos === 'number' && typeof photos === 'number' && videos > 0 && photos > 0) {
+    return `${total} 项（${photos} 图 · ${videos} 视频）`
+  }
+  if (typeof videos === 'number' && videos === total) return `${total} 段视频`
+  return `${total} 项`
 }
 </script>
 
