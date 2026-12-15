@@ -87,64 +87,130 @@
     </header>
 
     <!-- ===== 那年今天：首屏之后立刻给一张大照片，让进来就有东西看 ===== -->
-    <section v-if="bandItem" class="today-band">
-      <figure class="tb-hero" v-focusable @click="openBand">
-        <img :src="mediaStore.getMediaUrl(bandItem.thumbnailPath)" :alt="bandItem.filename" />
-        <div class="tb-shade" aria-hidden="true" />
-        <span class="tb-pill">
-          <AppIcon name="clock" :size="12" />
-          {{ bandPill }}
-        </span>
-        <figcaption class="tb-txt">
-          <h2 class="serif">{{ bandTitle }}</h2>
-          <p class="tb-meta">
-            <span>{{ formatDate(bandItem.takenAt) }}</span>
-            <template v-if="bandPlace"><i class="tb-sep" />{{ bandPlace }}</template>
-            <template v-if="bandIsOtd"><i class="tb-sep" />{{ bandCount }} 张</template>
-          </p>
-        </figcaption>
-        <button class="tb-cta" type="button" @click.stop="bandIsOtd ? goBandDay() : openBand()">
-          {{ bandIsOtd ? '看那一年' : '看看这张' }}<AppIcon name="arrowRight" :size="13" />
-        </button>
-      </figure>
+    <!-- 右栏没有纪念日/今天宫格/往年列表时，不再硬留空栏，改成图下信息栏 -->
+    <section v-if="bandItem" class="today-band" :class="{ 'tb-band--flat': bandCompact }">
+      <template v-if="!bandCompact">
+        <figure class="tb-hero" v-focusable @click="openBand">
+          <img :src="mediaStore.getMediaUrl(bandItem.thumbnailPath)" :alt="bandItem.filename" />
+          <div class="tb-shade" aria-hidden="true" />
+          <span class="tb-pill">
+            <AppIcon name="clock" :size="12" />
+            {{ bandPill }}
+          </span>
+          <figcaption class="tb-txt">
+            <h2 class="serif">{{ bandTitle }}</h2>
+            <p class="tb-meta">
+              <span>{{ formatDate(bandItem.takenAt) }}</span>
+              <template v-if="bandPlace"><i class="tb-sep" />{{ bandPlace }}</template>
+              <template v-if="bandIsOtd"><i class="tb-sep" />{{ bandCount }} 张</template>
+            </p>
+          </figcaption>
+          <button class="tb-cta" type="button" @click.stop="bandIsOtd ? goBandDay() : openBand()">
+            {{ bandIsOtd ? '看那一年' : '看看这张' }}<AppIcon name="arrowRight" :size="13" />
+          </button>
+        </figure>
 
-      <div class="tb-side">
-        <div class="tb-card">
-          <div class="tb-card-h">
-            <strong>今天</strong>
-            <em>{{ todayLabel }}</em>
+        <div class="tb-side">
+          <div class="tb-card">
+            <div class="tb-card-h">
+              <strong>今天</strong>
+              <em>{{ todayLabel }}</em>
+            </div>
+            <div v-if="todayMedia.length" class="tb-mini">
+              <button
+                v-for="(m, i) in todayMedia"
+                :key="m.id"
+                type="button"
+                class="tb-cell"
+                @click="openToday(i)"
+              >
+                <img :src="mediaStore.thumbUrl(m, 's400') || undefined" :alt="m.filename" loading="lazy" />
+                <span v-if="m.mediaType === 'VIDEO'" class="tb-vtag">视频</span>
+              </button>
+              <span v-if="todayMedia.length < 4" class="tb-cell more">
+                {{ todayMore }}
+              </span>
+            </div>
+            <p v-else class="tb-empty">
+              今天还没有新照片，<router-link to="/upload">随手传一张</router-link>
+            </p>
+            <div class="tb-card-f">
+              <span><b>{{ todayCount }}</b> 张 · 最近 {{ recentAgoText }}</span>
+              <router-link to="/gallery">查看 →</router-link>
+            </div>
           </div>
-          <div v-if="todayMedia.length" class="tb-mini">
+
+          <router-link v-if="nextMilestone" to="/milestones" class="tb-anniv">
+            <span class="tb-anniv-top"><AppIcon name="calendar" :size="12" /> 家庭纪念日</span>
+            <strong v-if="nextMilestone.isToday">就是今天</strong>
+            <strong v-else>还有 {{ nextMilestone.daysUntilNext }} 天</strong>
+            <p>{{ nextMilestone.title }}</p>
+          </router-link>
+
+          <div v-if="otdYearRows.length" class="tb-card tb-years">
+            <div class="tb-card-h">
+              <strong>往年今天</strong>
+              <em>{{ bandMonthDay }}</em>
+            </div>
+            <p class="tb-years-sub">这些年的这一天，都留了痕迹</p>
+
             <button
-              v-for="(m, i) in todayMedia"
-              :key="m.id"
+              v-for="g in otdYearRows"
+              :key="g.year"
               type="button"
-              class="tb-cell"
-              @click="openToday(i)"
+              class="tb-yrow"
+              @click="goBandYear(g.year)"
             >
-              <img :src="mediaStore.thumbUrl(m, 's400') || undefined" :alt="m.filename" loading="lazy" />
-              <span v-if="m.mediaType === 'VIDEO'" class="tb-vtag">视频</span>
+              <span class="tb-y-year">
+                <b class="serif">{{ g.year }}</b>
+                <span>{{ g.count }} 张</span>
+              </span>
+              <span class="tb-y-thumbs">
+                <img
+                  v-for="m in g.items.slice(0, 3)"
+                  :key="m.id"
+                  :src="mediaStore.thumbUrl(m, 's400') || mediaStore.getMediaUrl(m.thumbnailPath) || undefined"
+                  :alt="m.filename"
+                  loading="lazy"
+                />
+                <span v-if="g.count > 3" class="tb-y-more">+{{ g.count - 3 }}</span>
+              </span>
+              <AppIcon class="tb-y-arrow" name="arrowRight" :size="15" />
             </button>
-            <span v-if="todayMedia.length < 4" class="tb-cell more">
-              {{ todayMore }}
-            </span>
-          </div>
-          <p v-else class="tb-empty">
-            今天还没有新照片，<router-link to="/upload">随手传一张</router-link>
-          </p>
-          <div class="tb-card-f">
-            <span><b>{{ todayCount }}</b> 张 · 最近 {{ recentAgoText }}</span>
-            <router-link to="/gallery">查看 →</router-link>
+
+            <button type="button" class="tb-years-all" @click="goBandDay">
+              查看所有年份的今天 →
+            </button>
           </div>
         </div>
+      </template>
 
-        <router-link v-if="nextMilestone" to="/milestones" class="tb-anniv">
-          <span class="tb-anniv-top"><AppIcon name="calendar" :size="12" /> 家庭纪念日</span>
-          <strong v-if="nextMilestone.isToday">就是今天</strong>
-          <strong v-else>还有 {{ nextMilestone.daysUntilNext }} 天</strong>
-          <p>{{ nextMilestone.title }}</p>
-        </router-link>
-      </div>
+      <!-- 右栏没有可放的第二模块时：大图占满，信息放在图外 footer，不遮挡照片 -->
+      <article v-else class="tb-feature" v-focusable @click="openBand">
+        <div class="tb-feature-media">
+          <img :src="mediaStore.getMediaUrl(bandItem.thumbnailPath)" :alt="bandItem.filename" />
+          <span class="tb-pill">
+            <AppIcon name="clock" :size="12" />
+            {{ bandPill }}
+          </span>
+        </div>
+        <footer class="tb-feature-foot" @click.stop>
+          <div class="tb-f-info">
+            <h2 class="serif">{{ bandFlatTitle }}</h2>
+            <p class="tb-f-meta">
+              <span>{{ formatDate(bandItem.takenAt) }}</span>
+              <template v-if="bandPlace"><i class="tb-f-sep" />{{ bandPlace }}</template>
+              <template v-if="bandIsOtd"><i class="tb-f-sep" />{{ bandCount }} 张</template>
+            </p>
+            <p v-if="todayCount === 0" class="tb-f-upload">
+              今天还没有新照片，<router-link to="/upload">随手传一张 →</router-link>
+            </p>
+          </div>
+          <button class="tb-f-cta" type="button" @click="bandIsOtd ? goBandDay() : openBand()">
+            {{ bandIsOtd ? '看那一年' : '看看这张' }}<AppIcon name="arrowRight" :size="14" />
+          </button>
+        </footer>
+      </article>
     </section>
 
     <!-- ===== 快捷入口（保持原样） ===== -->
@@ -1021,6 +1087,45 @@ const bandCount = computed(() => {
   return Math.max(n, 1)
 })
 
+const bandMonthDay = computed(() => {
+  const d = bandItem.value ? new Date(bandItem.value.takenAt) : new Date()
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日`
+})
+
+// 往年今天按年份分组（右侧年份卡）。大图已经代表其中一个年份，右栏不再重复这一年。
+const otdYearRows = computed(() => {
+  const heroYear = bandItem.value ? new Date(bandItem.value.takenAt).getFullYear() : null
+  const map = new Map()
+  for (const m of onThisDay.value) {
+    const y = new Date(m.takenAt).getFullYear()
+    if (y === heroYear) continue
+    if (!map.has(y)) map.set(y, [])
+    map.get(y).push(m)
+  }
+  return [...map.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([year, items]) => ({ year, items, count: items.length }))
+})
+
+// 右栏只剩一张很短的“今天”空卡时，改成图下 footer，避免右侧大片留白。
+// 有纪念日、今天有照片宫格、或有多年份列表时，仍使用左右双栏。
+const bandCompact = computed(
+  () =>
+    !nextMilestone.value
+    && todayMedia.value.length === 0
+    && otdYearRows.value.length === 0,
+)
+
+// footer 里的标题统一用“城市 · 月 日”，比“XX 的那一天”更像图注信息
+const bandFlatTitle = computed(() => {
+  const m = bandItem.value
+  if (!m) return ''
+  const d = new Date(m.takenAt)
+  const md = `${d.getMonth() + 1} 月 ${d.getDate()} 日`
+  const city = m.location?.city
+  return city ? `${city} · ${md}` : md
+})
+
 function isSameDay(dateStr, ref = new Date()) {
   if (!dateStr) return false
   const d = new Date(dateStr)
@@ -1052,6 +1157,12 @@ function goBandDay() {
   if (!bandItem.value) return
   const d = new Date(bandItem.value.takenAt)
   router.push(`/gallery/${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`)
+}
+
+function goBandYear(year) {
+  if (!bandItem.value || !year) return
+  const d = new Date(bandItem.value.takenAt)
+  router.push(`/gallery/${year}/${d.getMonth() + 1}/${d.getDate()}`)
 }
 
 function openToday(i) {
@@ -1870,6 +1981,189 @@ onUnmounted(() => {
   }
 }
 
+/* ===== 往年今天年份卡 ===== */
+.tb-years {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.tb-years-sub {
+  margin: -4px 0 6px;
+  font-size: $text-xs;
+  color: $text-muted;
+}
+
+.tb-yrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 0;
+  border: 0;
+  border-top: 1px solid #f2ece3;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+
+  &:first-of-type { border-top: 0; }
+  &:hover .tb-y-arrow { color: $primary-text; transform: translateX(2px); }
+}
+
+.tb-y-year {
+  flex: 0 0 48px;
+
+  b {
+    display: block;
+    font-size: $text-lg;
+    font-weight: 650;
+    color: #4a3b2f;
+    line-height: 1.15;
+  }
+
+  span { font-size: 11px; color: #b3a698; }
+}
+
+.tb-y-thumbs {
+  flex: 1;
+  display: flex;
+  gap: 7px;
+  min-width: 0;
+
+  img {
+    width: 58px;
+    height: 46px;
+    object-fit: cover;
+    border-radius: 9px;
+    box-shadow: 0 4px 10px -6px rgba(80, 50, 30, 0.5);
+  }
+}
+
+.tb-y-more {
+  width: 58px;
+  height: 46px;
+  border-radius: 9px;
+  background: #f4eee6;
+  color: #9a8b7c;
+  font-size: $text-xs;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tb-y-arrow {
+  flex: 0 0 auto;
+  color: #c9b7a6;
+  transition: $transition-fast;
+}
+
+.tb-years-all {
+  margin-top: auto;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px dashed $border;
+  background: transparent;
+  color: $primary-text;
+  font-size: $text-xs;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ===== 无右栏模块时：图下信息栏布局 ===== */
+.today-band.tb-band--flat {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tb-feature {
+  background: $bg-card;
+  border: 1px solid $border;
+  border-radius: $radius-xl;
+  overflow: hidden;
+  box-shadow: 0 18px 44px rgba(60, 40, 28, 0.14);
+  cursor: pointer;
+  transition: $transition;
+
+  &:hover { box-shadow: 0 22px 52px rgba(60, 40, 28, 0.18); }
+  &:hover .tb-feature-media img { transform: scale(1.015); }
+}
+
+.tb-feature-media {
+  position: relative;
+  height: 360px;
+  overflow: hidden;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.5s $ease-out;
+  }
+}
+
+.tb-feature-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-5;
+  padding: 18px 24px 20px;
+}
+
+.tb-f-title {
+  font-size: 23px;
+  font-weight: 600;
+  color: #33271f;
+  margin-bottom: 6px;
+}
+
+.tb-f-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  font-size: $text-xs;
+  color: $text-muted;
+}
+
+.tb-f-sep {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #d2c5b8;
+}
+
+.tb-f-upload {
+  margin-top: 9px;
+  font-size: $text-xs;
+  color: #a99b8d;
+
+  a {
+    color: $primary-text;
+    font-weight: 600;
+    text-decoration: none;
+  }
+}
+
+.tb-f-cta {
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: $radius-full;
+  background: $primary;
+  color: #fff;
+  font-size: $text-sm;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 10px 20px -12px rgba(201, 111, 74, 0.9);
+  transition: $transition-fast;
+
+  &:hover { background: $primary-dark; }
+}
+
 /* ===== 快捷入口（原样） ===== */
 .quick-nav {
   display: grid;
@@ -2470,6 +2764,16 @@ onUnmounted(() => {
 
   .tb-hero { height: 320px; }
 
+  .tb-feature-media { height: 280px; }
+
+  .tb-feature-foot {
+    flex-wrap: wrap;
+    gap: $space-3;
+    padding: 16px 18px 18px;
+  }
+
+  .tb-f-cta { margin-left: auto; }
+
   .tb-txt h2 { font-size: $text-2xl; }
 
   .tb-side { flex-direction: row; }
@@ -2543,6 +2847,21 @@ onUnmounted(() => {
   .today-band { margin-bottom: $space-5; }
 
   .tb-hero { height: 240px; border-radius: $radius-lg; }
+
+  .tb-feature-media { height: 220px; }
+
+  .tb-feature-foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .tb-f-title { font-size: $text-xl; }
+
+  .tb-f-cta {
+    align-self: flex-end;
+    margin-left: 0;
+  }
 
   .tb-pill { top: 12px; left: 12px; height: 25px; font-size: 0.7rem; }
 
