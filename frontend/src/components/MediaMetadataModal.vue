@@ -154,6 +154,7 @@ const todayStr = computed(() => {
 })
 
 const districtCleared = computed(() => !isBatch.value && Boolean(props.initialDistrict) && !district.value)
+const countryCleared = computed(() => !isBatch.value && Boolean(props.initialCountry) && !country.value)
 
 const hasChange = computed(
   () =>
@@ -162,6 +163,7 @@ const hasChange = computed(
         city.value ||
         district.value ||
         districtCleared.value ||
+        countryCleared.value ||
         country.value ||
         clearLocation.value ||
         (withDescription.value && descStr.value.trim() !== (props.initialDescription || '').trim()),
@@ -233,7 +235,7 @@ function submit() {
   } else {
     if (city.value) payload.city = city.value
     if (district.value || districtCleared.value) payload.district = district.value
-    if (country.value) payload.country = country.value
+    if (country.value || countryCleared.value) payload.country = country.value
   }
   if (withDescription.value) payload.description = descStr.value.trim()
   emit('save', payload)
