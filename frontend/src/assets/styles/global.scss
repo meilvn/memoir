@@ -109,8 +109,35 @@ html[data-elder='on'] {
   .btn,
   .nav-link,
   .dropdown-item,
-  .tab-item {
+  .tab-item,
+  .icon-action,
+  .avatar-trigger,
+  .nav-upload-cta,
+  .more-toggle,
+  .theme-option,
+  .btn-sm,
+  .edit-nick-btn,
+  .pet-dock,
+  .scroll-top,
+  .meta-close,
+  .modal-close,
+  .drawer-close,
+  .sheet-close,
+  .xt-close,
+  .crop-close,
+  .cast-close,
+  .picker-close,
+  .date-popover-close,
+  .fs-close,
+  .Vue-Toastification__close-button {
     min-height: 44px;
+    min-width: 44px;
+  }
+
+  .Vue-Toastification__close-button {
+    display: grid;
+    place-items: center;
+    padding-left: 0;
   }
 
   .eyebrow {
@@ -119,6 +146,18 @@ html[data-elder='on'] {
 
   @media (max-width: $bp-mobile) {
     font-size: 17px;
+
+    .navbar {
+      gap: $space-2;
+    }
+
+    .navbar .logo {
+      min-width: 0;
+    }
+
+    .navbar .nav-actions {
+      gap: 6px;
+    }
   }
 }
 

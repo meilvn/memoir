@@ -623,7 +623,7 @@ let camera = null
 let controls = null
 let rafId = 0
 let resizeObserver = null
-let clock = null
+let startTime = 0
 let topoTex = null
 let glowTex = null
 
@@ -1197,7 +1197,7 @@ function updateProjectedPins() {
 function animate() {
   rafId = requestAnimationFrame(animate)
   if (!renderer || !scene || !camera) return
-  const t = clock.getElapsedTime()
+  const t = (performance.now() - startTime) / 1000
 
   // 1) 省份浮起平滑插值
   for (const rec of provinceRecords) {
@@ -1470,7 +1470,7 @@ function initThree() {
 
   topoTex = createTopographyTexture()
   glowTex = createGlowTexture()
-  clock = new THREE.Clock()
+  startTime = performance.now()
 
   buildAtmosphereAndCompass()
   buildChinaGeometry()

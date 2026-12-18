@@ -231,6 +231,18 @@
             <AppIcon :name="link.icon" :size="18" />
             {{ link.label }}
           </router-link>
+          <router-link to="/slideshow" class="mobile-link" @click="mobileOpen = false">
+            <AppIcon name="tv" :size="18" />
+            客厅电视放映
+          </router-link>
+          <button type="button" class="mobile-link" @click="toggleElder(); mobileOpen = false">
+            <AppIcon name="eye" :size="18" />
+            长辈大字版：{{ settingsStore.prefs.elderMode ? '已开启' : '关闭' }}
+          </button>
+          <button type="button" class="mobile-link" @click="mobileOpen = false; openQuickSearch()">
+            <AppIcon name="search" :size="18" />
+            搜索
+          </button>
           <template v-if="userStore.isAdmin">
             <p class="drawer-section-label">管理后台</p>
             <router-link
@@ -840,6 +852,14 @@ function confirmLogout() {
     background: $primary-soft;
     color: var(--primary-text);
   }
+}
+
+button.mobile-link {
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
 }
 
 .drawer-footer {

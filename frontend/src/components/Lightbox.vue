@@ -456,7 +456,7 @@ function goDetail() {
   router.push(`/media/${id}`)
 }
 
-// 下载原图：先确保签名就绪，拿不到地址时明确提示，而不是静默跳回当前页
+// 下载原图：先确保签名就绪，再取 blob 走同源 blob URL 触发保存，跨源也能真正落盘
 async function downloadCurrent() {
   const media = current.value
   if (!media) return
@@ -469,13 +469,58 @@ async function downloadCurrent() {
     toast.error('原图地址还没准备好，请稍后重试')
     return
   }
-  const a = document.createElement('a')
-  a.href = url
-  a.download = media.filename
-  a.target = '_blank'
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
+  await saveRemoteFile(url, media.filename)
+}
+
+// 通过 fetch 取 blob 后用同源 blob URL 下载；fetch 失败时给出提示并兜底新开原图
+async function saveRemoteFile(url, filename) {
+  try {
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const blob = await res.blob()
+    const blobUrl = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = blobUrl
+    a.download = resolveDownloadName(filename, url, blob.type)
+    a.style.display = 'none'
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(blobUrl)
+  } catch {
+    toast.error('下载失败，已在新标签页打开原图')
+    window.open(url, '_blank', 'noopener')
+  }
+}
+
+// 优先用 media.filename，否则从签名地址路径推导，并在缺少扩展名时按 MIME 补上
+function resolveDownloadName(filename, url, mimeType) {
+  const name = String(filename || '').trim()
+  if (name) return name
+  let base = ''
+  try {
+    const u = new URL(url, window.location.href)
+    const seg = u.pathname.split('/').filter(Boolean).pop() || ''
+    base = decodeURIComponent(seg)
+  } catch {
+    base = 'download'
+  }
+  if (!base) base = 'download'
+  if (!/\.[a-z0-9]{2,8}$/i.test(base)) {
+    const extByMime = {
+      'image/jpeg': '.jpg',
+      'image/png': '.png',
+      'image/webp': '.webp',
+      'image/gif': '.gif',
+      'image/heic': '.heic',
+      'video/mp4': '.mp4',
+      'video/quicktime': '.mov',
+      'video/webm': '.webm',
+    }
+    const ext = extByMime[(mimeType || '').toLowerCase().split(';')[0].trim()] || ''
+    if (ext) base += ext
+  }
+  return base
 }
 
 function copyCurrentLink() {

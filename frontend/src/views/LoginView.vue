@@ -400,17 +400,6 @@ async function handleLogin() {
   z-index: 100;
 }
 
-:global([data-theme="dark"]) .login-page {
-  --login-bg: #181411;
-  --login-panel: #27201b;
-  --login-ink: #f3ebe2;
-  --login-link: rgba(243, 235, 226, 0.72);
-  --login-cta-bg: var(--primary-dark);
-  --login-cta-text: #ffffff;
-  --login-cta-border: var(--primary);
-  --login-shadow: rgba(0, 0, 0, 0.55);
-}
-
 /* 水流般的多层色块 */
 .login-page::before,
 .login-page::after,
@@ -874,5 +863,23 @@ input[type='email'] {
   .btn-hover-content {
     display: none;
   }
+}
+</style>
+
+<style lang="scss">
+/* 非 scoped：深色主题下覆盖登录页 CSS 变量。
+ * html[data-theme="dark"] .login-page 权重 (0,2,1) 高于 scoped 的
+ * .login-page[data-v-xxx] (0,2,0)；且 .login-page 仅登录页使用，不影响其他页面。
+ * 切换 html[data-theme] 时选择器实时匹配，变量即时生效。
+ */
+html[data-theme="dark"] .login-page {
+  --login-bg: #181411;
+  --login-panel: #27201b;
+  --login-ink: #f3ebe2;
+  --login-link: rgba(243, 235, 226, 0.72);
+  --login-cta-bg: var(--primary-dark);
+  --login-cta-text: #ffffff;
+  --login-cta-border: var(--primary);
+  --login-shadow: rgba(0, 0, 0, 0.55);
 }
 </style>

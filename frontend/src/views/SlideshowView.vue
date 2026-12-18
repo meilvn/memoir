@@ -880,13 +880,18 @@ onBeforeUnmount(() => {
   background: rgba(12, 9, 8, 0.72);
   backdrop-filter: blur(8px);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: $space-4;
 }
 
 .cast-modal {
   width: 100%;
-  max-width: 560px;
+  min-width: 0;
+  max-width: min(560px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
   background: #231e1a;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: $radius-lg;
@@ -905,12 +910,14 @@ onBeforeUnmount(() => {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
     font-size: $text-lg;
     font-weight: 600;
   }
 }
 
 .cast-close {
+  flex-shrink: 0;
   width: 32px;
   height: 32px;
   border-radius: 50%;
@@ -926,6 +933,7 @@ onBeforeUnmount(() => {
 }
 
 .cast-url-box {
+  min-width: 0;
   padding: $space-3;
   border-radius: $radius-md;
   background: rgba(0, 0, 0, 0.28);
@@ -940,9 +948,14 @@ onBeforeUnmount(() => {
 }
 
 .cast-url-row {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
+
+  .hud-btn {
+    flex-shrink: 0;
+  }
 }
 
 .cast-url {
@@ -959,7 +972,9 @@ onBeforeUnmount(() => {
 }
 
 .cast-methods {
+  min-width: 0;
   padding-left: 18px;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: $space-3;
