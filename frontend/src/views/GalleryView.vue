@@ -655,6 +655,8 @@ function buildQueryParams(page = 1, limit = 18) {
   return params
 }
 
+const PAGE_SIZE = 18
+const MAX_WINDOW = 500
 let loadSeq = 0
 async function loadMedia(reset = true) {
   // 加载下一页时不能用 loading（它会整页切成骨架屏，列表高度塌陷导致滚动条闪回顶部）
@@ -663,29 +665,66 @@ async function loadMedia(reset = true) {
   else loadingMore.value = true
   const seq = ++loadSeq
   try {
-    const nextPage = reset ? 1 : currentPage.value + 1
-    const params = buildQueryParams(nextPage, 18)
-    const data = await mediaApi.findAll(params)
-    // 重置请求发出后，旧的分页响应直接丢弃，避免列表被旧数据拼回去
-    if (seq !== loadSeq) return
-    currentPage.value = nextPage
+    let data
+    let freshItems = []
+    let hasProgress = true
     if (reset) {
+      data = await mediaApi.findAll(buildQueryParams(1, PAGE_SIZE))
+      if (seq !== loadSeq) return
+      currentPage.value = 1
       items.value = data.items
+      freshItems = data.items
+    } else if (items.value.length < MAX_WINDOW) {
+      // 头部锚定窗口：始终从第 1 条按当前总数取前 N 条并整窗替换，
+      // 并发新增（插入头部）只会让窗口整体后移，偏移始终一致，不会漏项或重复
+      const target = Math.min(MAX_WINDOW, items.value.length + PAGE_SIZE)
+      data = await mediaApi.findAll(buildQueryParams(1, target))
+      if (seq !== loadSeq) return
+      const prevIds = new Set(items.value.map((m) => m.id))
+      freshItems = data.items.filter((m) => !prevIds.has(m.id))
+      items.value = data.items
+      currentPage.value = 1
     } else {
-      const exist = new Set(items.value.map((m) => m.id))
-      items.value = [...items.value, ...data.items.filter((m) => !exist.has(m.id))]
+      // 超过单次上限 500 后的降级：按 500 对齐的偏移翻页并按 id 去重；
+      // 若追加页没有新增项而仍未达到 total，则从头部重新同步新照片，仍无进展就停止，避免死循环
+      const prev = items.value
+      const nextPage = Math.floor(prev.length / MAX_WINDOW) + 1
+      data = await mediaApi.findAll(buildQueryParams(nextPage, MAX_WINDOW))
+      if (seq !== loadSeq) return
+      const prevIds = new Set(prev.map((m) => m.id))
+      const appended = data.items.filter((m) => !prevIds.has(m.id))
+      let merged = [...prev, ...appended]
+      if (!appended.length && merged.length < data.total) {
+        const head = await mediaApi.findAll(buildQueryParams(1, MAX_WINDOW))
+        if (seq !== loadSeq) return
+        data = head
+        const mergedIds = new Set(merged.map((m) => m.id))
+        const headFresh = head.items.filter((m) => !mergedIds.has(m.id))
+        if (headFresh.length) {
+          freshItems = headFresh
+          merged = [...headFresh, ...merged]
+        } else {
+          hasProgress = false
+        }
+      } else {
+        freshItems = appended
+      }
+      items.value = merged
+      currentPage.value = nextPage
     }
     // 同步当前画廊列表到 store，供媒体详情页左右切换与键盘翻页复用
     mediaStore.items = items.value
     total.value = data.total
-    hasMore.value = items.value.length < total.value
-    // 只预热卡片实际使用的小档缩略图；原图路径等开灯箱/详情时再按需签名，避免白签原图
-    const thumbPaths = data.items.flatMap((m) => [
+    hasMore.value = hasProgress && items.value.length < total.value
+    // 只预热新卡片实际使用的小档缩略图；原图路径等开灯箱/详情时再按需签名，避免白签原图
+    const thumbPaths = freshItems.flatMap((m) => [
       m.thumbnails?.s200,
       m.thumbnails?.s400,
       m.thumbnailPath,
     ].filter(Boolean))
-    await mediaStore.prefetchUrls(thumbPaths.map((p) => ({ p })), ['p'])
+    if (thumbPaths.length) {
+      await mediaStore.prefetchUrls(thumbPaths.map((p) => ({ p })), ['p'])
+    }
   } catch {
     if (seq === loadSeq) toast.error('加载失败')
   } finally {
