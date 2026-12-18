@@ -11,11 +11,11 @@ dist-electron/
 # 本地临时笔记
 _msg.txt
 
-# ???????????
+# 临时探测脚本与验证输出
 _probe*.cjs
 _probe*.txt
 _pv.txt
 _vf.txt
 _mt3.txt
-# ??????
+# 本地设计素材
 design/

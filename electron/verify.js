@@ -20,6 +20,23 @@ const { DataSource } = require(path.join(root, 'backend', 'node_modules', 'typeo
 function ok(msg) {
   console.log(`  ✓ ${msg}`)
 }
+
+// Windows 上临时目录可能仍被短暂占用，带退避重试清理；失败仅告警，不影响自检结论。
+async function safeRm(dir) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true })
+      return
+    } catch (err) {
+      const retryable = ['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY'].includes(err?.code)
+      if (!retryable || attempt === 5) {
+        console.warn(`  ! 临时目录清理失败（已跳过）: ${dir} (${err?.code || err?.message || err})`)
+        return
+      }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 150))
+    }
+  }
+}
 function assert(cond, msg) {
   if (!cond) throw new Error(msg)
   ok(msg)
@@ -243,7 +260,7 @@ async function checkFreshStart() {
     }
   } finally {
     await stopBackend(child)
-    fs.rmSync(dir, { recursive: true, force: true })
+    await safeRm(dir)
   }
 }
 
@@ -304,7 +321,7 @@ async function checkOldDbUpgrade() {
     }
   } finally {
     await stopBackend(child)
-    fs.rmSync(dir, { recursive: true, force: true })
+    await safeRm(dir)
   }
 }
 
