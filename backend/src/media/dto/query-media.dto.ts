@@ -102,4 +102,10 @@ export class QueryMediaDto {
   @IsOptional()
   @IsEnum(['newest', 'oldest', 'name'])
   sortBy?: 'newest' | 'oldest' | 'name'
+
+  // keyset 游标分页：传入上一页返回的 nextCursor，忽略 page/skip
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  cursor?: string
 }
