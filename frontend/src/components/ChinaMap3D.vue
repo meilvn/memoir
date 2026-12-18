@@ -407,6 +407,32 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import chinaGeo from '@/assets/geo/china.json'
 import { useMediaStore } from '@/stores/media'
 import AppIcon from '@/components/AppIcon.vue'
+import { createGlowTexture, createTopographyTexture } from '@/components/china-map/textures'
+import {
+  BASE_SURFACE_Y,
+  RING_CIRC,
+  VISITED_LIFT,
+  computeYearRangeLabel,
+  estimateTravelKm,
+  formatDistanceKm,
+  formatPlaceSpan,
+  normalizeProvince,
+  projectLonLat,
+} from '@/components/china-map/geo'
+import {
+  applyProvinceStates,
+  countVisitedProvinces,
+  visitedProvinceSet as collectVisitedProvinces,
+} from '@/components/china-map/provinces'
+import {
+  buildAtmosphereAndCompass,
+  buildChinaGeometry,
+  disposeGroup,
+} from '@/components/china-map/scene-builders'
+import { buildMarkersAndArcs } from '@/components/china-map/markers'
+import { layoutProjectedPins } from '@/components/china-map/pins'
+import { stepBeaconPulses, stepComets, stepProvinceLift } from '@/components/china-map/animation'
+import { useTour } from '@/components/china-map/useTour'
 
 const props = defineProps({
   places: {
@@ -438,11 +464,6 @@ const hoveredPlace = ref(null)
 const keepHover = ref(false)
 const projectedPins = ref([])
 
-// 「重走旅途」自动飞行回放状态
-const tourActive = ref(false)
-const tourIndex = ref(0)
-let tourTimer = null
-
 const validPlaces = computed(() =>
   (props.places || []).filter((p) => typeof p.lat === 'number' && typeof p.lon === 'number'),
 )
@@ -453,9 +474,27 @@ const chronoPlaces = computed(() =>
   ),
 )
 
-const tourCurrentPlace = computed(() =>
-  tourActive.value ? chronoPlaces.value[tourIndex.value] || null : null,
-)
+// 「重走旅途」自动飞行回放状态
+const {
+  tourActive,
+  tourIndex,
+  tourCurrentPlace,
+  stopTour,
+  toggleTour,
+  stepTour,
+  disposeTour,
+} = useTour({
+  chronoPlaces,
+  focusCityCamera,
+  updateProvinceStates,
+  emitHover: (key) => emit('hover', key || ''),
+  onBeforeStart: () => {
+    hoveredPlace.value = null
+    mobileSelected.value = null
+    autoRotate.value = false
+  },
+  resetCamera,
+})
 
 const activeKey = computed(
   () => tourCurrentPlace.value?.key
@@ -466,155 +505,15 @@ const activeKey = computed(
 )
 
 // 足迹统计指标
-const RING_CIRC = 2 * Math.PI * 18
-
-const visitedProvinceCount = computed(() => {
-  const set = new Set()
-  for (const p of validPlaces.value) {
-    if (p.province) set.add(normalizeProvince(p.province))
-    else if (p.city) set.add(normalizeProvince(p.city))
-  }
-  return set.size
-})
-
+const visitedProvinceCount = computed(() => countVisitedProvinces(validPlaces.value))
 const provincePercent = computed(() => Math.min(100, Math.round((visitedProvinceCount.value / 34) * 100)))
 const ringDashOffset = computed(() => RING_CIRC * (1 - provincePercent.value / 100))
-
 const totalMediaCount = computed(() =>
   validPlaces.value.reduce((sum, p) => sum + (p.count || 0), 0),
 )
-
-// 按经纬度估算相邻旅行城市之间的直线总里程（单位：公里）
-function haversineKm(lat1, lon1, lat2, lon2) {
-  const toRad = (deg) => (deg * Math.PI) / 180
-  const dLat = toRad(lat2 - lat1)
-  const dLon = toRad(lon2 - lon1)
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-}
-
-const estimatedKm = computed(() => {
-  const list = chronoPlaces.value
-  if (list.length < 2) return 0
-  let total = 0
-  for (let i = 0; i < list.length - 1; i++) {
-    total += haversineKm(list[i].lat, list[i].lon, list[i + 1].lat, list[i + 1].lon)
-  }
-  return Math.round(total)
-})
-
-const formattedDistance = computed(() => {
-  const km = estimatedKm.value
-  if (!km) return '启程中'
-  if (km >= 10000) return `${(km / 10000).toFixed(1)} 万 km`
-  return `${km.toLocaleString()} km`
-})
-
-const yearRangeLabel = computed(() => {
-  const years = validPlaces.value
-    .flatMap((p) => [p.earliestAt, p.latestAt])
-    .filter(Boolean)
-    .map((d) => new Date(d).getFullYear())
-    .filter((y) => Number.isFinite(y) && y > 1900)
-  if (!years.length) return ''
-  const minY = Math.min(...years)
-  const maxY = Math.max(...years)
-  return minY === maxY ? `${minY} 年` : `${minY} — ${maxY}`
-})
-
-// ===== 地理投影与 3D 尺寸常量 =====
-const CENTER_LON = 104.2
-const CENTER_LAT = 35.6
-const SCALE_X = 0.258
-const SCALE_Y = SCALE_X / Math.cos((CENTER_LAT * Math.PI) / 180)
-const BASE_DEPTH = 0.54
-const VISITED_LIFT = 0.26
-const BASE_SURFACE_Y = BASE_DEPTH + 0.05
-
-function projectLonLat(lon, lat) {
-  const x = (lon - CENTER_LON) * SCALE_X
-  const z = -(lat - CENTER_LAT) * SCALE_Y
-  return { x, z }
-}
-
-function normalizeProvince(name) {
-  return String(name || '')
-    .trim()
-    .replace(/(省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区)$/u, '')
-}
-
-// 黑曜石鎏金配色体系（与家庭回忆录红陶土暖色一脉相承）
-const PALETTE = {
-  provinceTop: 0x221e1a,
-  provinceSide: 0x14110e,
-  visitedTop: 0x9b5431,
-  visitedEmissive: 0x3b1808,
-  visitedSide: 0xb9763f,
-  hoverTop: 0xc97442,
-  hoverEmissive: 0x5c260d,
-  borderBase: 0x56483b,
-  borderGlow: 0xf4c77c,
-  dashGold: 0xc4955e,
-  beaconBeam: 0xf0ad5e,
-  diamondColor: 0xffe4b3,
-  diamondEmissive: 0xe68b3e,
-  ringGold: 0xf5be6b,
-  arcGold: 0xe6a55a,
-  cometHead: 0xfff5db,
-  compassRing: 0x6e563d,
-}
-
-// 生成离线等高线 + 细微石纹画布贴图，让地图表面有高端浮雕暗纹
-function createTopographyTexture() {
-  const canvas = document.createElement('canvas')
-  canvas.width = 256
-  canvas.height = 256
-  const ctx = canvas.getContext('2d')
-  ctx.fillStyle = '#ffffff'
-  ctx.fillRect(0, 0, 256, 256)
-
-  // 细微石质噪点
-  for (let i = 0; i < 1600; i++) {
-    const x = Math.random() * 256
-    const y = Math.random() * 256
-    const v = 236 + Math.floor(Math.random() * 18)
-    ctx.fillStyle = `rgb(${v},${v},${v})`
-    ctx.fillRect(x, y, 2, 2)
-  }
-
-  // 柔和等高线暗纹
-  ctx.strokeStyle = 'rgba(180, 150, 120, 0.22)'
-  ctx.lineWidth = 1
-  for (let r = 24; r < 240; r += 26) {
-    ctx.beginPath()
-    ctx.ellipse(128, 128, r, r * 0.62, 0.35, 0, Math.PI * 2)
-    ctx.stroke()
-  }
-
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.wrapS = THREE.RepeatWrapping
-  tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(0.18, 0.18)
-  return tex
-}
-
-// 生成柔和径向光斑贴图（给地面光晕和星尘用）
-function createGlowTexture() {
-  const canvas = document.createElement('canvas')
-  canvas.width = 128
-  canvas.height = 128
-  const ctx = canvas.getContext('2d')
-  const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62)
-  grad.addColorStop(0, 'rgba(255, 232, 185, 0.95)')
-  grad.addColorStop(0.35, 'rgba(240, 165, 84, 0.5)')
-  grad.addColorStop(0.7, 'rgba(201, 111, 74, 0.15)')
-  grad.addColorStop(1, 'rgba(201, 111, 74, 0)')
-  ctx.fillStyle = grad
-  ctx.fillRect(0, 0, 128, 128)
-  return new THREE.CanvasTexture(canvas)
-}
+const estimatedKm = computed(() => estimateTravelKm(chronoPlaces.value))
+const formattedDistance = computed(() => formatDistanceKm(estimatedKm.value))
+const yearRangeLabel = computed(() => computeYearRangeLabel(validPlaces.value))
 
 // Three.js 运行时引用
 let renderer = null
@@ -633,7 +532,7 @@ let starField = null
 let provinceRecords = [] // { name, normName, group, mesh, topMat, sideMat, glowBorder, targetLift, curLift }
 let markersGroup = null
 let arcsGroup = null
-let beaconRecords = [] // { place, worldTip, diamond, ringA, ringB, phase }
+let beaconRecords = [] // { place, worldAnchor, diamond, ringA, ringB, phase }
 let cometRecords = [] // { curve, head, trails, speed, offset }
 
 // 丝滑 3D 镜头飞越动画状态
@@ -644,15 +543,6 @@ const DEFAULT_CAM_TARGET = new THREE.Vector3(0.2, 0.25, 0.5)
 const raycaster = new THREE.Raycaster()
 const pointer = new THREE.Vector2()
 let pointerDownPos = { x: 0, y: 0 }
-
-function formatPlaceSpan(p) {
-  if (!p?.latestAt) return ''
-  const y1 = p.earliestAt ? new Date(p.earliestAt).getFullYear() : null
-  const y2 = new Date(p.latestAt).getFullYear()
-  if (y1 && y1 !== y2) return `${y1} – ${y2} 年造访`
-  const d = new Date(p.latestAt)
-  return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月造访`
-}
 
 const hoveredSpan = computed(() => formatPlaceSpan(hoveredPlace.value))
 
@@ -670,423 +560,30 @@ const hoverCardStyle = computed(() => {
 })
 
 function visitedProvinceSet() {
-  const set = new Set()
-  for (const p of validPlaces.value) {
-    if (p.province) set.add(normalizeProvince(p.province))
-    if (p.city) set.add(normalizeProvince(p.city))
-  }
-  return set
+  return collectVisitedProvinces(validPlaces.value)
 }
 
 function updateProvinceStates() {
   const visited = visitedProvinceSet()
   const activePlace = validPlaces.value.find((p) => p.key === activeKey.value)
   const activeProv = activePlace ? normalizeProvince(activePlace.province || activePlace.city) : ''
-
-  for (const rec of provinceRecords) {
-    const isActive = Boolean(activeProv && rec.normName === activeProv)
-    const isVisited = visited.has(rec.normName)
-
-    if (isActive) {
-      rec.topMat.color.setHex(PALETTE.hoverTop)
-      rec.topMat.emissive.setHex(PALETTE.hoverEmissive)
-      rec.sideMat.color.setHex(PALETTE.visitedSide)
-      rec.targetLift = VISITED_LIFT + 0.14
-      if (rec.glowBorder) rec.glowBorder.visible = true
-    } else if (isVisited) {
-      rec.topMat.color.setHex(PALETTE.visitedTop)
-      rec.topMat.emissive.setHex(PALETTE.visitedEmissive)
-      rec.sideMat.color.setHex(PALETTE.visitedSide)
-      rec.targetLift = VISITED_LIFT
-      if (rec.glowBorder) rec.glowBorder.visible = true
-    } else {
-      rec.topMat.color.setHex(PALETTE.provinceTop)
-      rec.topMat.emissive.setHex(0x000000)
-      rec.sideMat.color.setHex(PALETTE.provinceSide)
-      rec.targetLift = 0
-      if (rec.glowBorder) rec.glowBorder.visible = false
-    }
-  }
-}
-
-function buildAtmosphereAndCompass() {
-  // 1) 柔和金色星尘背景
-  const starCount = 220
-  const starPos = new Float32Array(starCount * 3)
-  for (let i = 0; i < starCount; i++) {
-    starPos[i * 3] = (Math.random() - 0.5) * 44
-    starPos[i * 3 + 1] = -1.5 + Math.random() * 14
-    starPos[i * 3 + 2] = (Math.random() - 0.5) * 36
-  }
-  const starGeo = new THREE.BufferGeometry()
-  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3))
-  const starMat = new THREE.PointsMaterial({
-    color: 0xf5d49e,
-    map: glowTex,
-    size: 0.24,
-    transparent: true,
-    opacity: 0.55,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  })
-  starField = new THREE.Points(starGeo, starMat)
-  scene.add(starField)
-
-  // 2) 底部旋转鎏金罗盘刻度圈
-  compassGroup = new THREE.Group()
-  compassGroup.position.set(0.2, -0.04, 0.6)
-
-  for (const [inner, outer, op] of [
-    [9.4, 9.48, 0.32],
-    [11.2, 11.26, 0.22],
-    [7.2, 7.24, 0.16],
-  ]) {
-    const rGeo = new THREE.RingGeometry(inner, outer, 96)
-    rGeo.rotateX(-Math.PI / 2)
-    const rMat = new THREE.MeshBasicMaterial({
-      color: PALETTE.compassRing,
-      transparent: true,
-      opacity: op,
-      side: THREE.DoubleSide,
-    })
-    compassGroup.add(new THREE.Mesh(rGeo, rMat))
-  }
-
-  // 罗盘径向刻度线
-  const tickPts = []
-  for (let i = 0; i < 72; i++) {
-    const ang = (i / 72) * Math.PI * 2
-    const major = i % 6 === 0
-    const r1 = major ? 9.1 : 9.28
-    const r2 = 9.46
-    tickPts.push(Math.cos(ang) * r1, 0, Math.sin(ang) * r1, Math.cos(ang) * r2, 0, Math.sin(ang) * r2)
-  }
-  const tickGeo = new THREE.BufferGeometry()
-  tickGeo.setAttribute('position', new THREE.Float32BufferAttribute(tickPts, 3))
-  const tickMat = new THREE.LineBasicMaterial({
-    color: 0x9b7952,
-    transparent: true,
-    opacity: 0.42,
-  })
-  compassGroup.add(new THREE.LineSegments(tickGeo, tickMat))
-
-  scene.add(compassGroup)
-}
-
-function buildChinaGeometry() {
-  mapGroup = new THREE.Group()
-  provinceRecords = []
-
-  const dashPositions = []
-
-  for (const feature of chinaGeo.features || []) {
-    const name = feature.properties?.name || ''
-    const isDash = Boolean(feature.properties?.isDash)
-    const geom = feature.geometry
-    const polygons =
-      geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : []
-
-    if (isDash) {
-      for (const poly of polygons) {
-        for (const ring of poly) {
-          for (let i = 0; i < ring.length - 1; i++) {
-            const a = projectLonLat(ring[i][0], ring[i][1])
-            const b = projectLonLat(ring[i + 1][0], ring[i + 1][1])
-            dashPositions.push(a.x, 0.14, a.z, b.x, 0.14, b.z)
-          }
-        }
-      }
-      continue
-    }
-
-    const shapes = []
-    const provBorderPts = []
-
-    for (const poly of polygons) {
-      if (!poly.length || poly[0].length < 3) continue
-      const outer = poly[0]
-      const shape = new THREE.Shape()
-      outer.forEach((pt, idx) => {
-        const { x, z } = projectLonLat(pt[0], pt[1])
-        const sy = -z
-        if (idx === 0) shape.moveTo(x, sy)
-        else shape.lineTo(x, sy)
-      })
-      shape.closePath()
-
-      for (let h = 1; h < poly.length; h++) {
-        const holePts = poly[h]
-        if (holePts.length < 3) continue
-        const hole = new THREE.Path()
-        holePts.forEach((pt, idx) => {
-          const { x, z } = projectLonLat(pt[0], pt[1])
-          const sy = -z
-          if (idx === 0) hole.moveTo(x, sy)
-          else hole.lineTo(x, sy)
-        })
-        hole.closePath()
-        shape.holes.push(hole)
-      }
-      shapes.push(shape)
-
-      for (let i = 0; i < outer.length - 1; i++) {
-        const a = projectLonLat(outer[i][0], outer[i][1])
-        const b = projectLonLat(outer[i + 1][0], outer[i + 1][1])
-        provBorderPts.push(a.x, BASE_SURFACE_Y + 0.012, a.z, b.x, BASE_SURFACE_Y + 0.012, b.z)
-      }
-    }
-
-    if (!shapes.length) continue
-
-    const provGroup = new THREE.Group()
-
-    const extrudeGeo = new THREE.ExtrudeGeometry(shapes, {
-      depth: BASE_DEPTH,
-      bevelEnabled: true,
-      bevelThickness: 0.055,
-      bevelSize: 0.03,
-      bevelSegments: 2,
-      curveSegments: 1,
-    })
-    extrudeGeo.rotateX(-Math.PI / 2)
-
-    const topMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.provinceTop,
-      map: topoTex,
-      roughness: 0.62,
-      metalness: 0.24,
-      emissive: 0x000000,
-    })
-    const sideMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.provinceSide,
-      roughness: 0.55,
-      metalness: 0.35,
-    })
-
-    const mesh = new THREE.Mesh(extrudeGeo, [topMat, sideMat])
-    provGroup.add(mesh)
-
-    // 常规古铜省界
-    let glowBorder = null
-    if (provBorderPts.length) {
-      const bGeo = new THREE.BufferGeometry()
-      bGeo.setAttribute('position', new THREE.Float32BufferAttribute(provBorderPts, 3))
-      const baseBorder = new THREE.LineSegments(
-        bGeo,
-        new THREE.LineBasicMaterial({
-          color: PALETTE.borderBase,
-          transparent: true,
-          opacity: 0.82,
-        }),
-      )
-      provGroup.add(baseBorder)
-
-      // 点亮省份的细金发光描边（微抬 0.01 叠加在表面）
-      glowBorder = new THREE.LineSegments(
-        bGeo.clone(),
-        new THREE.LineBasicMaterial({
-          color: PALETTE.borderGlow,
-          transparent: true,
-          opacity: 0.96,
-        }),
-      )
-      glowBorder.position.y = 0.015
-      glowBorder.visible = false
-      provGroup.add(glowBorder)
-    }
-
-    mapGroup.add(provGroup)
-    provinceRecords.push({
-      name,
-      normName: normalizeProvince(name),
-      group: provGroup,
-      mesh,
-      topMat,
-      sideMat,
-      glowBorder,
-      targetLift: 0,
-      curLift: 0,
-    })
-  }
-
-  // 南海诸岛金色虚线
-  if (dashPositions.length) {
-    const dGeo = new THREE.BufferGeometry()
-    dGeo.setAttribute('position', new THREE.Float32BufferAttribute(dashPositions, 3))
-    const dashLines = new THREE.LineSegments(
-      dGeo,
-      new THREE.LineBasicMaterial({
-        color: PALETTE.dashGold,
-        transparent: true,
-        opacity: 0.82,
-      }),
-    )
-    mapGroup.add(dashLines)
-  }
-
-  scene.add(mapGroup)
-}
-
-function disposeGroup(group) {
-  if (!group) return
-  group.traverse((obj) => {
-    if (obj.geometry) obj.geometry.dispose()
-    if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose())
-    else if (obj.material) obj.material.dispose()
-  })
-  scene.remove(group)
+  applyProvinceStates(provinceRecords, visited, activeProv)
 }
 
 function rebuildMarkersAndArcs() {
   if (!scene) return
-  disposeGroup(markersGroup)
-  disposeGroup(arcsGroup)
-  markersGroup = new THREE.Group()
-  arcsGroup = new THREE.Group()
-  beaconRecords = []
-  cometRecords = []
-
-  const list = validPlaces.value
-  const surfaceY = BASE_SURFACE_Y + VISITED_LIFT
-
-  list.forEach((place, idx) => {
-    const { x, z } = projectLonLat(place.lon, place.lat)
-
-    // 1) 克制的贴地暖金光晕（像夜航俯瞰城市灯光，不泛滥）
-    const haloGeo = new THREE.PlaneGeometry(0.68, 0.68)
-    haloGeo.rotateX(-Math.PI / 2)
-    const haloMat = new THREE.MeshBasicMaterial({
-      map: glowTex,
-      transparent: true,
-      opacity: 0.56,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    })
-    const halo = new THREE.Mesh(haloGeo, haloMat)
-    halo.position.set(x, surfaceY + 0.015, z)
-    markersGroup.add(halo)
-
-    // 2) 单圈柔和扩散的细金呼吸环（贴地稳重，取代双层大波纹）
-    const rGeo = new THREE.RingGeometry(0.13, 0.165, 32)
-    rGeo.rotateX(-Math.PI / 2)
-    const rMat = new THREE.MeshBasicMaterial({
-      color: PALETTE.ringGold,
-      transparent: true,
-      opacity: 0.55,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-    const ring = new THREE.Mesh(rGeo, rMat)
-    ring.position.set(x, surfaceY + 0.022, z)
-    markersGroup.add(ring)
-
-    // 3) 紧贴地图表面的金属底座环（像真正铆在立体沙盘里的坐标钉）
-    const bezelGeo = new THREE.CylinderGeometry(0.15, 0.18, 0.036, 24)
-    const bezelMat = new THREE.MeshStandardMaterial({
-      color: 0x3b2618,
-      metalness: 0.72,
-      roughness: 0.35,
-    })
-    const bezel = new THREE.Mesh(bezelGeo, bezelMat)
-    bezel.position.set(x, surfaceY + 0.02, z)
-    bezel.userData = { place }
-    markersGroup.add(bezel)
-
-    // 4) 底座中央的贴地暖金亮星圆顶（高德点亮城市同款克制亮点）
-    const coreGeo = new THREE.SphereGeometry(0.095, 18, 12)
-    coreGeo.scale(1, 0.52, 1)
-    const coreMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.diamondColor,
-      emissive: PALETTE.diamondEmissive,
-      emissiveIntensity: 1.05,
-      roughness: 0.2,
-      metalness: 0.35,
-    })
-    const core = new THREE.Mesh(coreGeo, coreMat)
-    core.position.set(x, surfaceY + 0.042, z)
-    core.userData = { place }
-    markersGroup.add(core)
-
-    // 隐藏放大点击热区，方便直接在 3D 地图上点中城市点
-    const hitGeo = new THREE.SphereGeometry(0.32, 8, 8)
-    const hitMat = new THREE.MeshBasicMaterial({ visible: false })
-    const hit = new THREE.Mesh(hitGeo, hitMat)
-    hit.position.set(x, surfaceY + 0.06, z)
-    hit.userData = { place }
-    markersGroup.add(hit)
-
-    beaconRecords.push({
-      place,
-      worldAnchor: new THREE.Vector3(x, surfaceY + 0.045, z),
-      core,
-      ring,
-      phase: idx * 0.7,
-    })
+  disposeGroup(scene, markersGroup)
+  disposeGroup(scene, arcsGroup)
+  const built = buildMarkersAndArcs({
+    places: validPlaces.value,
+    chronoList: chronoPlaces.value,
+    glowTex,
+    showArcs: showArcs.value,
   })
-
-  // 按时间串联的金色 3D 抛物线航线 + 动态流星光点
-  const chrono = chronoPlaces.value
-  for (let i = 0; i < chrono.length - 1; i++) {
-    const a = projectLonLat(chrono[i].lon, chrono[i].lat)
-    const b = projectLonLat(chrono[i + 1].lon, chrono[i + 1].lat)
-    const p0 = new THREE.Vector3(a.x, surfaceY + 0.08, a.z)
-    const p2 = new THREE.Vector3(b.x, surfaceY + 0.08, b.z)
-    const dist = p0.distanceTo(p2)
-    const mid = new THREE.Vector3(
-      (a.x + b.x) / 2,
-      surfaceY + Math.min(3.1, Math.max(0.95, dist * 0.34)),
-      (a.z + b.z) / 2,
-    )
-    const curve = new THREE.QuadraticBezierCurve3(p0, mid, p2)
-
-    // 主航线细金丝带
-    const tubeGeo = new THREE.TubeGeometry(curve, 44, 0.02, 6, false)
-    const tubeMat = new THREE.MeshBasicMaterial({
-      color: PALETTE.arcGold,
-      transparent: true,
-      opacity: 0.42,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-    arcsGroup.add(new THREE.Mesh(tubeGeo, tubeMat))
-
-    // 流星光头 + 4 颗渐变尾迹光珠
-    const headGeo = new THREE.SphereGeometry(0.075, 12, 12)
-    const headMat = new THREE.MeshBasicMaterial({
-      color: PALETTE.cometHead,
-      transparent: true,
-      opacity: 0.98,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-    const head = new THREE.Mesh(headGeo, headMat)
-    arcsGroup.add(head)
-
-    const trails = []
-    for (let k = 1; k <= 4; k++) {
-      const tGeo = new THREE.SphereGeometry(0.06 - k * 0.01, 8, 8)
-      const tMat = new THREE.MeshBasicMaterial({
-        color: PALETTE.ringGold,
-        transparent: true,
-        opacity: 0.72 - k * 0.14,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-      const bead = new THREE.Mesh(tGeo, tMat)
-      arcsGroup.add(bead)
-      trails.push(bead)
-    }
-
-    cometRecords.push({
-      curve,
-      head,
-      trails,
-      speed: 0.24 + (i % 3) * 0.04,
-      offset: (i * 0.31) % 1,
-    })
-  }
-
-  arcsGroup.visible = showArcs.value
+  markersGroup = built.markersGroup
+  arcsGroup = built.arcsGroup
+  beaconRecords = built.beaconRecords
+  cometRecords = built.cometRecords
   scene.add(markersGroup)
   scene.add(arcsGroup)
   updateProvinceStates()
@@ -1127,71 +624,15 @@ function updateProjectedPins() {
   const h = canvasHostRef.value.clientHeight
   if (!w || !h) return
 
-  const next = []
-  const tmp = new THREE.Vector3()
-  const baseLiftPx = photoPinsMode.value ? 26 : 11
-
-  for (const rec of beaconRecords) {
-    tmp.copy(rec.worldAnchor).project(camera)
-    const visible = tmp.z >= -1 && tmp.z <= 1
-    const ax = (tmp.x * 0.5 + 0.5) * w
-    const ay = (-tmp.y * 0.5 + 0.5) * h
-    next.push({
-      place: rec.place,
-      ax: Math.round(ax),
-      ay: Math.round(ay),
-      x: ax,
-      y: ay - baseLiftPx,
-      visible: visible && ax >= -60 && ax <= w + 60 && ay >= 12 && ay <= h + 24,
-    })
-  }
-
-  // 对邻近城市（如上海/杭州）做轻度防遮挡错位，地表锚点 (ax, ay) 始终锁定城市真实位置
-  if (next.length > 1) {
-    const minDx = isMobile.value
-      ? (photoPinsMode.value ? 64 : 22)
-      : (photoPinsMode.value ? 76 : 82)
-    const minDy = isMobile.value
-      ? (photoPinsMode.value ? 64 : 22)
-      : (photoPinsMode.value ? 74 : 32)
-    for (let pass = 0; pass < 3; pass++) {
-      for (let i = 0; i < next.length; i++) {
-        for (let j = i + 1; j < next.length; j++) {
-          const a = next[i]
-          const b = next[j]
-          if (!a.visible || !b.visible) continue
-          const dx = b.x - a.x
-          const dy = b.y - a.y
-          if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
-            const pushX = (minDx - Math.abs(dx)) * 0.35 * (dx >= 0 ? 1 : -1)
-            const pushY = (minDy - Math.abs(dy)) * 0.42 * (dy >= 0 ? 1 : -1)
-            a.x -= pushX
-            b.x += pushX
-            a.y -= pushY
-            b.y += pushY
-          }
-        }
-      }
-    }
-  }
-
-  if (isMobile.value) {
-    const halfPinWidth = photoPinsMode.value ? 38 : 34
-    const topSafe = 64
-    const bottomSafe = mobileSelected.value ? 268 : 154
-    for (const item of next) {
-      item.x = Math.min(w - halfPinWidth - 6, Math.max(halfPinWidth + 6, item.x))
-      item.y = Math.min(h - bottomSafe, Math.max(topSafe, item.y))
-    }
-  }
-
-  for (const item of next) {
-    item.x = Math.round(item.x)
-    item.y = Math.round(item.y)
-    item.nudged = Math.hypot(item.x - item.ax, item.y - (item.ay - baseLiftPx)) > 6
-  }
-
-  projectedPins.value = next
+  projectedPins.value = layoutProjectedPins({
+    beacons: beaconRecords,
+    camera,
+    width: w,
+    height: h,
+    photoPinsMode: photoPinsMode.value,
+    isMobile: isMobile.value,
+    mobileSheetOpen: Boolean(mobileSelected.value),
+  })
 }
 
 function animate() {
@@ -1200,37 +641,13 @@ function animate() {
   const t = (performance.now() - startTime) / 1000
 
   // 1) 省份浮起平滑插值
-  for (const rec of provinceRecords) {
-    if (Math.abs(rec.curLift - rec.targetLift) > 0.001) {
-      rec.curLift += (rec.targetLift - rec.curLift) * 0.12
-      rec.group.position.y = rec.curLift
-    }
-  }
+  stepProvinceLift(provinceRecords)
 
   // 2) 贴地鎏金坐标星点轻柔呼吸 + 单圈细金涟漪
-  for (const rec of beaconRecords) {
-    const isSelected = activeKey.value === rec.place.key
-    const targetScale = isSelected ? 1.35 : 1 + Math.sin(t * 2.0 + rec.phase) * 0.06
-    rec.core.scale.set(targetScale, targetScale * 0.52, targetScale)
-
-    const cycle = (t * 0.38 + rec.phase) % 1
-    const s = 1 + cycle * (isSelected ? 2.4 : 1.75)
-    rec.ring.scale.set(s, 1, s)
-    rec.ring.material.opacity = (1 - cycle) * (isSelected ? 0.78 : 0.48)
-  }
+  stepBeaconPulses(beaconRecords, activeKey.value, t)
 
   // 3) 航线流星光点飞驰
-  if (arcsGroup?.visible) {
-    for (const c of cometRecords) {
-      const u = (t * c.speed + c.offset) % 1
-      c.curve.getPointAt(u, c.head.position)
-      c.trails.forEach((bead, idx) => {
-        const tu = Math.max(0, u - (idx + 1) * 0.022)
-        c.curve.getPointAt(tu, bead.position)
-        bead.visible = u > (idx + 1) * 0.022
-      })
-    }
-  }
+  if (arcsGroup?.visible) stepComets(cometRecords, t)
 
   // 4) 底部罗盘 & 星尘极轻缓旋转
   if (compassGroup) compassGroup.rotation.y = t * 0.03
@@ -1341,61 +758,6 @@ function openMobileGallery(place) {
   router.push({ path: '/gallery', query: { place: place.label } })
 }
 
-// ===== 「重走旅途」自动飞行回放 =====
-function scheduleTourNext() {
-  clearTimeout(tourTimer)
-  tourTimer = setTimeout(() => {
-    if (!tourActive.value) return
-    tourIndex.value = (tourIndex.value + 1) % chronoPlaces.value.length
-    flyToTourStop()
-  }, 3800)
-}
-
-function flyToTourStop() {
-  const place = chronoPlaces.value[tourIndex.value]
-  if (!place) return
-  updateProvinceStates()
-  emit('hover', place.key)
-  focusCityCamera(place, 1.0, 1250, () => {
-    if (tourActive.value) scheduleTourNext()
-  })
-}
-
-function startTour() {
-  if (chronoPlaces.value.length < 2) return
-  hoveredPlace.value = null
-  mobileSelected.value = null
-  autoRotate.value = false
-  tourActive.value = true
-  tourIndex.value = 0
-  flyToTourStop()
-}
-
-function stopTour(resetView = true) {
-  clearTimeout(tourTimer)
-  tourTimer = null
-  const wasActive = tourActive.value
-  tourActive.value = false
-  emit('hover', '')
-  updateProvinceStates()
-  if (wasActive && resetView) {
-    resetCamera()
-  }
-}
-
-function toggleTour() {
-  if (tourActive.value) stopTour(true)
-  else startTour()
-}
-
-function stepTour(delta) {
-  if (!tourActive.value || !chronoPlaces.value.length) return
-  clearTimeout(tourTimer)
-  const len = chronoPlaces.value.length
-  tourIndex.value = (tourIndex.value + delta + len) % len
-  flyToTourStop()
-}
-
 function toggleArcs() {
   showArcs.value = !showArcs.value
   if (arcsGroup) arcsGroup.visible = showArcs.value
@@ -1472,8 +834,12 @@ function initThree() {
   glowTex = createGlowTexture()
   startTime = performance.now()
 
-  buildAtmosphereAndCompass()
-  buildChinaGeometry()
+  const atmosphere = buildAtmosphereAndCompass(scene, glowTex)
+  compassGroup = atmosphere.compassGroup
+  starField = atmosphere.starField
+  const china = buildChinaGeometry(scene, chinaGeo, topoTex)
+  mapGroup = china.mapGroup
+  provinceRecords = china.provinceRecords
   rebuildMarkersAndArcs()
 
   renderer.domElement.addEventListener('pointerdown', handleCanvasPointerDown)
@@ -1522,7 +888,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.matchMedia('(max-width: 640px)').removeEventListener('change', handleViewportChange)
-  clearTimeout(tourTimer)
+  disposeTour()
   if (rafId) cancelAnimationFrame(rafId)
   if (resizeObserver) resizeObserver.disconnect()
   if (renderer?.domElement) {
@@ -1530,10 +896,10 @@ onBeforeUnmount(() => {
     renderer.domElement.removeEventListener('pointerup', handleCanvasPointerUp)
   }
   if (controls) controls.dispose()
-  disposeGroup(mapGroup)
-  disposeGroup(compassGroup)
-  disposeGroup(markersGroup)
-  disposeGroup(arcsGroup)
+  disposeGroup(scene, mapGroup)
+  disposeGroup(scene, compassGroup)
+  disposeGroup(scene, markersGroup)
+  disposeGroup(scene, arcsGroup)
   if (starField) {
     starField.geometry.dispose()
     starField.material.dispose()

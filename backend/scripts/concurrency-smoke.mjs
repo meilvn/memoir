@@ -1,5 +1,5 @@
 // 并发冒烟测试：验证本次修复的并发问题
-// 用法：node concurrency-smoke.mjs   （需要服务已在 3000 端口运行）
+// 用法：node backend/scripts/concurrency-smoke.mjs   （需要服务已在 3000 端口运行）
 const BASE = process.env.BASE || 'http://localhost:3000'
 
 let pass = 0

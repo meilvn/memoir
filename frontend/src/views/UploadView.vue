@@ -6,159 +6,41 @@
       <p class="page-sub">支持 JPG、PNG、MP4、MOV 等格式</p>
     </header>
 
-    <!-- 拖拽区域 -->
-    <div
-      class="drop-zone"
-      :class="{ active: dragging, hasFiles: files.length }"
-      @dragover.prevent="dragging = true"
-      @dragleave.prevent="dragging = false"
-      @drop.prevent="onDrop"
-      @click="onZoneClick"
-    >
-      <input
-        v-if="!isMobile"
-        ref="fileInput"
-        type="file"
-        multiple
-        accept="image/*,video/*"
-        class="sr-only"
-        @change="onSelect"
-      />
+    <UploadDropZone
+      ref="dropZoneRef"
+      v-model:dragging="dragging"
+      :has-files="Boolean(files.length)"
+      :is-mobile="isMobile"
+      :is-electron="isElectron"
+      :uploading="uploading"
+      :picking-folder="pickingFolder"
+      :picker-waiting="pickerWaiting"
+      :picker-notice="pickerNotice"
+      :max-count="MAX_COUNT"
+      @drop="onDrop"
+      @select="onSelect"
+      @mobile-select="onMobileSelect"
+      @zone-click="onZoneClick"
+      @picker-open="onPickerOpen"
+      @picker-cancel="onPickerCancel"
+      @desktop-folder="pickDesktopFolder"
+    />
 
-      <!-- 手机端：照片、视频分开两个入口；input 直接铺满按钮由用户点到，避免 iPhone 上 label 转发点击在系统相册打开时被中断 -->
-      <div v-if="isMobile" ref="mobilePickersRef" class="drop-content mobile-pickers" @click.stop>
-        <span class="drop-icon"><AppIcon name="upload" :size="28" /></span>
-        <p class="drop-text">选择要上传的回忆</p>
-        <div class="mobile-pick-row">
-          <div class="btn btn-primary mobile-pick-btn" :class="{ busy: uploading }">
-            <AppIcon name="image" :size="16" class="mobile-pick-glyph" />
-            <span>选照片</span>
-            <input
-              ref="mobilePhotoInput"
-              type="file"
-              multiple
-              accept="image/*"
-              class="mobile-pick-input"
-              :disabled="uploading"
-              aria-label="选择照片"
-              @click="onPickerOpen('photo')"
-              @change="onMobileSelect"
-              @cancel="onPickerCancel"
-            />
-          </div>
-          <div class="btn btn-secondary mobile-pick-btn" :class="{ busy: uploading }">
-            <AppIcon name="film" :size="16" class="mobile-pick-glyph" />
-            <span>选视频</span>
-            <!-- 支持一次多选视频，选完统一加入待上传队列 -->
-            <input
-              ref="mobileVideoInput"
-              type="file"
-              multiple
-              accept="video/*"
-              class="mobile-pick-input"
-              :disabled="uploading"
-              aria-label="选择视频"
-              @click="onPickerOpen('video')"
-              @change="onMobileSelect"
-              @cancel="onPickerCancel"
-            />
-          </div>
-        </div>
-        <p v-show="pickerWaiting" class="picker-waiting">
-          iPhone 正在准备文件，视频较大或较多时可能需要几十秒，请稍候…
-        </p>
-        <ul v-show="!pickerWaiting" class="mobile-tips">
-          <li>照片建议每次选 30 张以内；视频支持一次多选，也可继续添加</li>
-          <li>如果选完没有出现文件，请先确认视频已从 iCloud 下载到本机，或换一段较短视频重试</li>
-          <li>可在「设置 → 照片」选「下载并保留原片」，读取会更快</li>
-        </ul>
-        <p v-if="pickerNotice" class="picker-notice">{{ pickerNotice }}</p>
-        <p class="drop-hint">最多 {{ MAX_COUNT }} 个文件，图片单张不超过 500 MB，视频不限大小</p>
-      </div>
+    <AlbumAssign
+      v-if="albums.length && (files.length || !lastUploadedCount)"
+      v-model="selectedAlbumId"
+      :albums="albums"
+      :uploading="uploading"
+    />
 
-      <div v-else class="drop-content">
-        <span class="drop-icon"><AppIcon name="upload" :size="28" /></span>
-        <p class="drop-text">拖拽文件或文件夹到这里，或点击选择</p>
-        <p class="drop-hint">最多 {{ MAX_COUNT }} 个文件，图片单张不超过 500 MB，视频不限大小</p>
-        <button
-          v-if="isElectron"
-          type="button"
-          class="btn btn-secondary folder-pick-btn"
-          :disabled="uploading || pickingFolder"
-          @click.stop="pickDesktopFolder"
-        >
-          <AppIcon name="folder" :size="15" />
-          <span>{{ pickingFolder ? '正在扫描文件夹…' : '选择本地文件夹批量导入' }}</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- 可选：顺手归入相册 -->
-    <div v-if="albums.length && (files.length || !lastUploadedCount)" class="album-assign">
-      <div class="assign-label">
-        <AppIcon name="folder" :size="15" />
-        <span>上传后顺手归入相册（可选）</span>
-      </div>
-      <div class="assign-chips" role="radiogroup" aria-label="选择目标相册">
-        <button
-          type="button"
-          class="assign-chip"
-          :class="{ active: !selectedAlbumId }"
-          :disabled="uploading"
-          role="radio"
-          :aria-checked="!selectedAlbumId"
-          @click="selectedAlbumId = ''"
-        >
-          仅存画廊
-        </button>
-        <button
-          v-for="al in albums"
-          :key="al.id"
-          type="button"
-          class="assign-chip"
-          :class="{ active: selectedAlbumId === al.id }"
-          :disabled="uploading"
-          role="radio"
-          :aria-checked="selectedAlbumId === al.id"
-          @click="selectedAlbumId = al.id"
-        >
-          {{ al.name }}
-        </button>
-      </div>
-    </div>
-
-    <!-- 已选文件预览 -->
-    <div v-if="files.length" class="preview-section">
-      <div class="preview-head">
-        <span>已选 {{ files.length }} 个文件</span>
-        <div class="preview-head-actions">
-          <button type="button" class="link-btn add-more-btn" :disabled="uploading" @click="triggerAddPicker">添加</button>
-          <button type="button" class="link-btn" :disabled="uploading" @click="clearAll">清空</button>
-        </div>
-      </div>
-      <div class="preview-grid">
-        <div v-for="(f, i) in files" :key="f.id" class="preview-item" :class="`st-${f.status}`">
-          <img v-if="f.preview" :src="f.preview" :alt="f.name" />
-          <span v-if="f.isVideo && f.preview" class="video-badge">
-            <AppIcon name="play" :size="12" />
-          </span>
-          <div v-else class="preview-placeholder">
-            <AppIcon :name="f.isVideo ? 'play' : 'image'" :size="20" />
-            <span class="placeholder-name">{{ f.name }}</span>
-          </div>
-          <button v-if="!uploading" class="preview-remove" @click.stop="removeFile(i)" title="移除">
-            <AppIcon name="close" :size="12" />
-          </button>
-          <span v-if="isOversized(f)" class="preview-warn">图片超出 500 MB</span>
-          <span v-else-if="f.status === 'uploading'" class="preview-status is-uploading">上传中…</span>
-          <span v-else-if="f.status === 'done'" class="preview-status is-done">✓ 已上传</span>
-          <span v-else-if="f.status === 'dup'" class="preview-status is-dup">已存在跳过</span>
-          <span v-else-if="f.status === 'error'" class="preview-status is-error" :title="f.errorMsg || '上传失败'">
-            {{ f.errorMsg || '上传失败' }}
-          </span>
-        </div>
-      </div>
-    </div>
+    <UploadPreviewQueue
+      v-if="files.length"
+      :files="files"
+      :uploading="uploading"
+      @add="triggerAddPicker"
+      @clear="clearAll"
+      @remove="removeFile"
+    />
 
     <!-- 上传进度条 -->
     <div v-if="uploading" class="upload-progress">
@@ -204,6 +86,9 @@ import { albumsApi } from '@/api'
 import { useToast } from 'vue-toastification'
 import { celebrateMascot } from '@/composables/useMascot'
 import AppIcon from '@/components/AppIcon.vue'
+import UploadDropZone from './upload/UploadDropZone.vue'
+import AlbumAssign from './upload/AlbumAssign.vue'
+import UploadPreviewQueue from './upload/UploadPreviewQueue.vue'
 
 const router = useRouter()
 const mediaStore = useMediaStore()
@@ -221,7 +106,7 @@ const selectedAlbumId = ref('')
 const lastAlbumId = ref('')
 const lastAlbumName = ref('')
 const error = ref('')
-const fileInput = ref(null)
+const dropZoneRef = ref(null)
 const uploadActionsRef = ref(null)
 let itemSeq = 0
 let thumbJobId = 0
@@ -258,9 +143,6 @@ const isMobile = computed(() => Boolean(
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ||
       window.matchMedia?.('(pointer: coarse)').matches),
 ))
-const mobilePickersRef = ref(null)
-const mobilePhotoInput = ref(null)
-const mobileVideoInput = ref(null)
 const pickerWaiting = ref(false)
 const pickerNotice = ref('')
 let pickerTimer = null
@@ -331,7 +213,7 @@ function onZoneClick() {
 function triggerAddPicker() {
   if (uploading.value) return
   if (!isMobile.value) {
-    fileInput.value?.click()
+    dropZoneRef.value?.fileInput?.click()
     return
   }
   const hasPhoto = files.value.some((f) => !f.isVideo)
@@ -340,16 +222,16 @@ function triggerAddPicker() {
   if (hasVideo && !hasPhoto) kind = 'video'
   else if (hasPhoto && !hasVideo) kind = 'photo'
   else if (!kind) kind = 'photo'
-  if (kind === 'video') mobileVideoInput.value?.click()
-  else mobilePhotoInput.value?.click()
+  if (kind === 'video') dropZoneRef.value?.mobileVideoInput?.click()
+  else dropZoneRef.value?.mobilePhotoInput?.click()
 }
 
 function triggerInput() {
   if (isMobile.value) {
-    mobilePickersRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    dropZoneRef.value?.mobilePickersRef?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     return
   }
-  fileInput.value?.click()
+  dropZoneRef.value?.fileInput?.click()
 }
 
 function isVideoFile(file) {
@@ -809,357 +691,6 @@ onBeforeUnmount(() => {
   margin-top: $space-1;
 }
 
-/* ===== 拖拽区域 ===== */
-.drop-zone {
-  border: 2px dashed var(--border-strong);
-  border-radius: $radius-lg;
-  padding: $space-8 $space-5;
-  text-align: center;
-  cursor: pointer;
-  background: var(--bg-card);
-  transition: $transition;
-  position: relative;
-  overflow: hidden;
-
-  &:hover, &.active {
-    border-color: var(--primary);
-    background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.08) 0%, rgba(var(--primary-rgb), 0.04) 100%);
-    transform: translateY(-2px);
-    box-shadow: 0 8px 24px rgba(var(--primary-rgb), 0.15);
-  }
-
-  &.hasFiles {
-    border-style: solid;
-    border-color: var(--border);
-    background: var(--bg-light);
-    padding: $space-4 $space-5;
-  }
-}
-
-.drop-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: $space-2;
-}
-
-.drop-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: $primary-soft;
-  color: var(--primary);
-  margin-bottom: $space-2;
-}
-
-.drop-text {
-  font-size: $text-base;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.drop-hint {
-  font-size: $text-sm;
-  color: var(--text-muted);
-  margin-top: 4px;
-}
-
-.folder-pick-btn {
-  margin-top: $space-3;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.mobile-pick-row {
-  display: flex;
-  gap: $space-3;
-  width: 100%;
-  max-width: 360px;
-  margin-top: $space-2;
-}
-
-.mobile-pick-btn {
-  position: relative;
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 46px;
-  cursor: pointer;
-  overflow: hidden;
-
-  &.busy {
-    opacity: 0.6;
-  }
-
-  > span,
-  .mobile-pick-glyph {
-    pointer-events: none;
-  }
-}
-
-.mobile-pick-input {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  opacity: 0;
-  cursor: pointer;
-  font-size: 16px;
-  z-index: 2;
-  -webkit-appearance: none;
-  appearance: none;
-
-  &:disabled {
-    cursor: default;
-  }
-}
-
-.picker-waiting {
-  margin-top: $space-3;
-  padding: $space-2 $space-3;
-  border-radius: $radius-sm;
-  background: $primary-soft;
-  color: var(--primary-text);
-  font-size: $text-sm;
-  line-height: 1.5;
-}
-
-.picker-notice {
-  margin: $space-2 0 0;
-  padding: $space-2 $space-3;
-  border-radius: $radius-sm;
-  background: rgba(var(--warning-rgb), 0.1);
-  color: var(--warning);
-  font-size: $text-xs;
-  line-height: 1.6;
-  text-align: left;
-}
-
-.mobile-tips {
-  margin: $space-3 0 0;
-  padding: 0;
-  list-style: none;
-  text-align: left;
-  font-size: $text-xs;
-  color: var(--text-muted);
-  line-height: 1.7;
-
-  li::before {
-    content: '· ';
-  }
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border-width: 0;
-}
-
-/* ===== 归属相册选择 ===== */
-.album-assign {
-  margin-top: $space-4;
-  padding: $space-4;
-  border-radius: $radius-md;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-}
-
-.assign-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: $text-xs;
-  color: var(--text-secondary);
-  margin-bottom: $space-3;
-}
-
-.assign-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $space-2;
-}
-
-.assign-chip {
-  height: 30px;
-  padding: 0 12px;
-  border-radius: $radius-full;
-  border: 1px solid var(--border);
-  background: var(--bg-warm);
-  color: var(--text-secondary);
-  font-size: $text-xs;
-  cursor: pointer;
-  transition: background-color 0.12s $ease-out, border-color 0.12s $ease-out, color 0.12s $ease-out;
-
-  &:hover:not(:disabled) {
-    border-color: var(--primary);
-    color: var(--primary-text);
-  }
-
-  &.active {
-    background: $primary-soft;
-    border-color: var(--primary);
-    color: var(--primary-text);
-    font-weight: 600;
-  }
-
-  &:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-}
-
-/* ===== 预览网格 ===== */
-.preview-section {
-  margin-top: $space-5;
-}
-
-.preview-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: $space-3;
-  font-size: $text-sm;
-  color: var(--text-secondary);
-}
-
-.preview-head-actions {
-  display: flex;
-  align-items: center;
-  gap: $space-1;
-}
-
-.link-btn {
-  background: none;
-  border: none;
-  color: var(--error);
-  cursor: pointer;
-  font-size: $text-sm;
-  padding: 4px 8px;
-  border-radius: $radius-sm;
-
-  &:hover:not(:disabled) {
-    background: rgba(var(--error-rgb), 0.08);
-  }
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-}
-
-.add-more-btn {
-  color: var(--primary-text);
-
-  &:hover:not(:disabled) {
-    background: $primary-soft;
-  }
-}
-
-.preview-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: $space-3;
-}
-
-.preview-item {
-  position: relative;
-  aspect-ratio: 1;
-  border-radius: $radius-sm;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  background: var(--bg-light);
-
-  img, video {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-  }
-
-  video {
-    object-fit: cover;
-  }
-}
-
-.video-badge {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-}
-
-.preview-remove {  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.6);
-  color: #fff;
-  border: none;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  transition: $transition-fast;
-
-  &:hover {
-    background: var(--error);
-  }
-}
-
-.preview-warn,
-.preview-status {
-  position: absolute;
-  bottom: 6px;
-  left: 6px;
-  right: 6px;
-  padding: 3px 6px;
-  background: rgba(28, 25, 22, 0.72);
-  color: #fff;
-  font-size: 0.7rem;
-  text-align: center;
-  border-radius: 4px;
-  backdrop-filter: blur(4px);
-}
-
-.preview-status {
-  &.is-uploading {
-    background: rgba(var(--primary-rgb), 0.9);
-  }
-  &.is-done {
-    background: rgba(var(--success-rgb), 0.9);
-  }
-  &.is-dup {
-    background: rgba(var(--warning-rgb), 0.92);
-  }
-  &.is-error {
-    background: rgba(var(--error-rgb), 0.9);
-  }
-}
-
 .upload-progress {
   margin-top: $space-4;
   display: flex;
@@ -1233,50 +764,16 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(var(--error-rgb), 0.2);
 }
 
-.preview-placeholder {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 8px;
-  background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
-  color: var(--text-muted);
-  text-align: center;
-
-  .placeholder-name {
-    font-size: 10px;
-    line-height: 1.25;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
 .upload-actions {
   margin-top: $space-5;
   display: flex;
   justify-content: flex-end;
 }
 
-/* 平板 641–1024：预览 4 列 */
-@media (min-width: calc(#{$bp-mobile} + 1px)) and (max-width: $bp-tablet) {
-  .preview-grid {
-    grid-template-columns: repeat(4, 1fr);
-  }
-}
-
-/* 手机 ≤640：预览 3 列，上传按钮全宽 */
+/* 手机 ≤640：上传按钮全宽 */
 @media (max-width: $bp-mobile) {
   .upload-page {
     padding: $space-5 $space-4 $space-6;
-  }
-
-  .preview-grid {
-    grid-template-columns: repeat(3, 1fr);
   }
 
   .upload-actions {

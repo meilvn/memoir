@@ -1,15 +1,47 @@
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
+import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// 只清理 dist/assets 下的旧哈希产物，保留 dist/models 等 public 复制内容。
+function cleanAssetsPlugin() {
+  return {
+    name: 'clean-dist-assets',
+    apply: 'build',
+    async buildStart() {
+      const assetsDir = path.resolve(__dirname, 'dist/assets')
+      if (!fs.existsSync(assetsDir)) return
+      for (const name of fs.readdirSync(assetsDir)) {
+        const target = path.join(assetsDir, name)
+        for (let attempt = 1; attempt <= 5; attempt++) {
+          try {
+            await fs.promises.rm(target, { recursive: true, force: true })
+            break
+          } catch (err) {
+            const code = err?.code
+            const retryable = code === 'EBUSY' || code === 'EPERM' || code === 'EACCES'
+            if (!retryable || attempt === 5) {
+              console.warn(`[clean-dist-assets] 跳过无法删除的旧产物 ${name}: ${code || err.message}`)
+              break
+            }
+            await delay(attempt * 50)
+          }
+        }
+      }
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), cleanAssetsPlugin()],
   build: {
     // Windows 上偶发外部进程占用 dist 目录导致 rmdir 报 EBUSY；
-    // 不强制清空旧产物，新构建按文件名哈希覆盖写入，避免打包被目录锁卡死。
+    // 不强制清空旧产物（保留 public 模型），旧 assets 由 buildStart 钩子单独清理。
     emptyOutDir: false,
   },
   resolve: {
