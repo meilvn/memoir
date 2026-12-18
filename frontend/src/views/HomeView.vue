@@ -1873,6 +1873,8 @@ onUnmounted(() => {
 }
 
 .tb-card {
+  // 纸卡恒为浅色底，显式声明墨色，避免深色模式继承全局浅色文字
+  color: $text-primary;
   background: $bg-card;
   border: 1px solid $border;
   border-radius: $radius-lg;
@@ -1885,7 +1887,7 @@ onUnmounted(() => {
   justify-content: space-between;
   margin-bottom: $space-3;
 
-  strong { font-family: $font-serif; font-size: $text-lg; font-weight: 600; }
+  strong { color: $text-primary; font-family: $font-serif; font-size: $text-lg; font-weight: 600; }
   em { font-style: normal; font-size: $text-xs; color: $text-muted; }
 }
 
@@ -2003,6 +2005,7 @@ onUnmounted(() => {
   border: 0;
   border-top: 1px solid #f2ece3;
   background: transparent;
+  color: $text-primary;
   text-align: left;
   cursor: pointer;
 
@@ -2067,6 +2070,16 @@ onUnmounted(() => {
   font-size: $text-xs;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* 纸卡恒为白底：深色模式下把偏浅的辅助墨色压深到可读对比度 */
+:global(html[data-theme='dark']) .tb-card .tb-y-year span,
+:global(html[data-theme='dark']) .tb-card .tb-y-more {
+  color: $text-muted;
+}
+
+:global(html[data-theme='dark']) .tb-card .tb-y-arrow {
+  color: $text-muted;
 }
 
 /* ===== 无右栏模块时：图下信息栏布局 ===== */
