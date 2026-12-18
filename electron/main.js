@@ -1,9 +1,12 @@
-const { app, BrowserWindow, ipcMain, shell, Tray, Menu, Notification, dialog, nativeImage } = require('electron')
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, Notification, dialog, nativeImage, powerMonitor } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const paths = require('./paths')
 const backend = require('./backend')
 const staticServer = require('./static-server')
+
+// 关闭硬件视频解码，避免部分 Windows 显卡驱动在预览/播放视频时丢失渲染上下文导致窗口白屏
+app.commandLine.appendSwitch('disable-accelerated-video-decode')
 
 // 开发态（未打包）加载 Vite dev server（热更新）；打包后加载本地产物
 const isDev = !app.isPackaged
@@ -12,6 +15,102 @@ let tray = null
 let isQuitting = false
 let lastPickedFolder = ''
 let staticHandle = null
+let desktopLogFile = ''
+let healthTimer = null
+let reloadingWindow = false
+
+function initDesktopLog() {
+  try {
+    const dir = path.join(paths.dataDir(), 'logs')
+    fs.mkdirSync(dir, { recursive: true })
+    desktopLogFile = path.join(dir, 'desktop.log')
+    try {
+      if (fs.statSync(desktopLogFile).size > 5 * 1024 * 1024) {
+        const prev = `${desktopLogFile}.prev`
+        try { fs.unlinkSync(prev) } catch {}
+        fs.renameSync(desktopLogFile, prev)
+      }
+    } catch {}
+  } catch {
+    desktopLogFile = ''
+  }
+}
+
+function logDesktop(text) {
+  if (!desktopLogFile || !text) return
+  try {
+    fs.appendFileSync(desktopLogFile, `[${new Date().toISOString()}] ${text}\n`)
+  } catch {}
+}
+
+function forceRepaint() {
+  if (!win || win.isDestroyed()) return
+  try { win.webContents.invalidate() } catch {}
+}
+
+function scheduleRepaint() {
+  setTimeout(forceRepaint, 60)
+  setTimeout(forceRepaint, 450)
+}
+
+function reloadWindow(reason) {
+  if (isQuitting || reloadingWindow || !win || win.isDestroyed()) return
+  reloadingWindow = true
+  logDesktop(`自动恢复窗口：${reason}`)
+  setTimeout(() => {
+    if (isQuitting || !win || win.isDestroyed()) {
+      reloadingWindow = false
+      return
+    }
+    try { win.webContents.reload() } catch {}
+    reloadingWindow = false
+    scheduleRepaint()
+  }, 300)
+}
+
+// 渲染进程活着但 Vue 根节点变空 / 主线程卡死时，连续两次检查失败就自动重载
+function startHealthWatch(wc) {
+  if (healthTimer) clearInterval(healthTimer)
+  let failedHits = 0
+  let checking = false
+  healthTimer = setInterval(async () => {
+    if (isQuitting || checking || !win || win.isDestroyed() || win.webContents !== wc) return
+    if (!win.isVisible() || win.isMinimized() || wc.isLoading()) return
+    checking = true
+    let timer = null
+    try {
+      const result = await Promise.race([
+        wc.executeJavaScript(
+          "(() => { const el = document.getElementById('app'); return !!(el && el.childElementCount > 0); })()",
+          true,
+        ),
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve('timeout'), 5000)
+        }),
+      ])
+      if (result === true) {
+        failedHits = 0
+      } else {
+        failedHits++
+        logDesktop(`页面健康检查异常 result=${result} 连续=${failedHits}`)
+        if (failedHits >= 2) {
+          failedHits = 0
+          reloadWindow(result === 'timeout' ? '页面无响应' : '页面内容为空')
+        }
+      }
+    } catch (err) {
+      failedHits++
+      logDesktop(`页面健康检查失败：${err?.message || err} 连续=${failedHits}`)
+      if (failedHits >= 2) {
+        failedHits = 0
+        reloadWindow('健康检查异常')
+      }
+    } finally {
+      if (timer) clearTimeout(timer)
+      checking = false
+    }
+  }, 5000)
+}
 
 const MEDIA_EXT_MIME = {
   '.jpg': 'image/jpeg',
@@ -121,6 +220,7 @@ function showAndFocusWindow(targetPath) {
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
+  scheduleRepaint()
   if (targetPath) {
     win.webContents.send('desktop:navigate', targetPath)
   }
@@ -204,11 +304,20 @@ function scanMediaFolder(rootDir, maxFiles = 300, maxDepth = 4) {
 
 async function createWindow() {
   const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png'
+  let shown = false
+  const showOnce = () => {
+    if (shown || !win || win.isDestroyed()) return
+    shown = true
+    win.show()
+    scheduleRepaint()
+  }
+
   win = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 960,
     minHeight: 640,
+    show: false,
     backgroundColor: '#F8F5F0',
     icon: path.join(__dirname, 'assets', iconFile),
     autoHideMenuBar: true,
@@ -217,7 +326,54 @@ async function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      backgroundThrottling: false,
     },
+  })
+
+  win.once('ready-to-show', showOnce)
+  win.on('show', scheduleRepaint)
+  win.on('restore', scheduleRepaint)
+  win.on('closed', () => {
+    if (healthTimer) {
+      clearInterval(healthTimer)
+      healthTimer = null
+    }
+    win = null
+  })
+
+  let unresponsiveTimer = null
+
+  win.webContents.on('render-process-gone', (_event, details) => {
+    logDesktop(`渲染进程退出 reason=${details?.reason} exitCode=${details?.exitCode}`)
+    reloadWindow(`渲染进程退出(${details?.reason || 'unknown'})`)
+  })
+  win.webContents.on('unresponsive', () => {
+    logDesktop('窗口无响应')
+    forceRepaint()
+    if (unresponsiveTimer) clearTimeout(unresponsiveTimer)
+    unresponsiveTimer = setTimeout(() => {
+      unresponsiveTimer = null
+      if (win && !win.isDestroyed()) reloadWindow('窗口长时间无响应')
+    }, 8000)
+  })
+  win.webContents.on('responsive', () => {
+    logDesktop('窗口恢复响应')
+    if (unresponsiveTimer) {
+      clearTimeout(unresponsiveTimer)
+      unresponsiveTimer = null
+    }
+  })
+  win.webContents.on('did-fail-load', (_event, code, desc, url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return
+    logDesktop(`页面加载失败 code=${code} desc=${desc} url=${url}`)
+    setTimeout(() => reloadWindow('页面加载失败'), 1200)
+  })
+  win.webContents.on('did-finish-load', () => {
+    logDesktop('页面加载完成')
+    scheduleRepaint()
+  })
+  win.webContents.on('did-start-loading', () => {
+    logDesktop('开始加载页面')
   })
 
   // 关闭窗口时若启用最小化到托盘，则隐藏窗口保持后台常驻
@@ -240,11 +396,15 @@ async function createWindow() {
     await win.loadURL(staticHandle.origin)
   }
 
-  // 外部链接交给系统浏览器，不在应用内打开
+  // 外侧链接交给系统浏览器，不在应用内打开
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
     return { action: 'deny' }
   })
+
+  // 兜底：少数情况下 ready-to-show 可能不触发，避免窗口一直隐藏
+  setTimeout(showOnce, 1500)
+  startHealthWatch(win.webContents)
 }
 
 // 窗口控制 IPC（页面通过 window.electronAPI 调用）
@@ -352,9 +512,24 @@ ipcMain.handle('desktop:read-media-file', (_event, targetPath) => {
 })
 
 app.whenReady().then(async () => {
+  initDesktopLog()
+  logDesktop(`应用启动 version=${app.getVersion()} electron=${process.versions.electron}`)
   if (process.platform === 'win32') {
     app.setAppUserModelId('com.memoir.desktop')
   }
+
+  powerMonitor.on('resume', () => {
+    logDesktop('系统从睡眠恢复')
+    scheduleRepaint()
+  })
+
+  app.on('child-process-gone', (_event, details) => {
+    logDesktop(`子进程退出 type=${details?.type} reason=${details?.reason} exitCode=${details?.exitCode}`)
+    if (details?.type === 'GPU') {
+      scheduleRepaint()
+      setTimeout(forceRepaint, 1500)
+    }
+  })
 
   if (!isDev) {
     try {

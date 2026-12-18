@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { mediaApi, notesApi, API_BASE, peekSignedUrl } from '@/api'
-import { prefetchSignedUrls, signOne } from '@/composables/useSignedUrl'
+import { prefetchSignedUrls, refreshSignedUrls, signOne } from '@/composables/useSignedUrl'
 
 // 深浅模式通用的占位 SVG（暖灰半透明，避免深色模式像浅色补丁）
 const PLACEHOLDER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#8A8177" fill-opacity="0.14"/><text x="200" y="156" text-anchor="middle" fill="#8A8177" font-family="sans-serif" font-size="14">图片加载失败</text></svg>`
@@ -101,6 +101,16 @@ export const useMediaStore = defineStore('media', () => {
     bumpVersion()
   }
 
+  // 强制重新签名当前媒体在卡片里会用到的路径（图片 401/过期时兜底重试）
+  async function refreshMediaUrls(media) {
+    const t = media?.thumbnails
+    const paths = [t?.s200, t?.s400, media?.thumbnailPath]
+    if (!media?.mediaType || media.mediaType !== 'VIDEO') paths.push(media?.originalPath)
+    const ok = await refreshSignedUrls(paths.filter(Boolean))
+    if (ok) bumpVersion()
+    return ok
+  }
+
   // 取某档缩略图签名地址；该档缺失时回退到现有 400 缩略图，再不行回退原图
   function thumbUrl(media, size) {
     const t = media?.thumbnails
@@ -136,6 +146,6 @@ export const useMediaStore = defineStore('media', () => {
     items, years, timeline, total, loading, signedVersion, galleryDirty,
     markGalleryDirty, clearGalleryDirty,
     fetchMedia, fetchRandomMedia, fetchYears, fetchTimeline,
-    uploadMedia, removeMedia, getMediaUrl, prefetchUrls, thumbUrl, bestThumbUrl, thumbSrcset,
+    uploadMedia, removeMedia, getMediaUrl, prefetchUrls, refreshMediaUrls, thumbUrl, bestThumbUrl, thumbSrcset,
   }
 })

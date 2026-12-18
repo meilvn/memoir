@@ -80,6 +80,18 @@
               />
             </div>
 
+            <div v-if="withDescription" class="form-group">
+              <label for="meta-desc">照片描述（可选）</label>
+              <textarea
+                id="meta-desc"
+                v-model="descStr"
+                rows="3"
+                maxlength="500"
+                placeholder="写一句这张照片的故事或当时的心情…"
+              />
+              <p class="field-hint">会同步保存到这张照片的「回忆备注」</p>
+            </div>
+
             <label class="clear-check">
               <input v-model="clearLocation" type="checkbox" />
               <span>清除已标记的地点信息</span>
@@ -110,6 +122,8 @@ const props = defineProps({
   initialCity: { type: String, default: '' },
   initialDistrict: { type: String, default: '' },
   initialCountry: { type: String, default: '' },
+  initialDescription: { type: String, default: '' },
+  showDescription: { type: Boolean, default: false },
   saving: { type: Boolean, default: false },
 })
 
@@ -122,8 +136,11 @@ const city = ref('')
 const district = ref('')
 const country = ref('')
 const clearLocation = ref(false)
+const descStr = ref('')
 
 const isBatch = computed(() => props.count > 1)
+// 描述只在单张编辑时出现（批量补录各照片的备注不同，不能统一覆盖）
+const withDescription = computed(() => props.showDescription && !isBatch.value)
 const titleText = computed(() => (isBatch.value ? `批量补录时间与地点（${props.count} 项）` : '补录拍摄时间与地点'))
 const subtitleText = computed(() =>
   isBatch.value
@@ -146,7 +163,8 @@ const hasChange = computed(
         district.value ||
         districtCleared.value ||
         country.value ||
-        clearLocation.value,
+        clearLocation.value ||
+        (withDescription.value && descStr.value.trim() !== (props.initialDescription || '').trim()),
     ),
 )
 
@@ -157,7 +175,6 @@ function toInputDate(raw) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-const { modelValue } = props
 let prevBodyOverflow = ''
 
 watch(
@@ -172,6 +189,7 @@ watch(
     district.value = isBatch.value ? '' : (props.initialDistrict || '')
     country.value = isBatch.value ? '' : (props.initialCountry || '')
     clearLocation.value = false
+    descStr.value = withDescription.value ? (props.initialDescription || '') : ''
     // 打开时锁住页面滚动，避免鼠标滚轮把背景带着一起动
     prevBodyOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -217,6 +235,7 @@ function submit() {
     if (district.value || districtCleared.value) payload.district = district.value
     if (country.value) payload.country = country.value
   }
+  if (withDescription.value) payload.description = descStr.value.trim()
   emit('save', payload)
 }
 </script>

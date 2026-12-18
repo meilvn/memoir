@@ -38,8 +38,12 @@ export const API_BASE = resolveApiBase()
 
 // 签名 URL 缓存，放在 api 层以避免循环依赖。key=路径，value={url, exp}
 const SIGN_CACHE = new Map()
-// 后端 ttl 300s，本地按 240s 过期留余量
-const SIGN_TTL = 240_000
+// 后端签名有效期 12 小时，本地提前 1 小时续签
+const SIGN_TTL = 11 * 60 * 60 * 1000
+
+export function deleteSignedUrl(path) {
+  SIGN_CACHE.delete(path)
+}
 
 export function peekSignedUrl(path) {
   const hit = SIGN_CACHE.get(path)
@@ -127,7 +131,7 @@ export const familiesApi = {
   remove: (id) => api.delete(`/families/${id}`),
 }
 
-// 静态资源签名：每张图一个 5 分钟、绑定路径的短票，替代原来的 ?token=<jwt>
+// 静态资源签名：绑定路径的短票，有效期与后端一致
 export const filesApi = {
   sign: (path) => api.post('/files/sign', { path }),
   signBatch: (paths) => api.post('/files/sign-batch', { paths }),

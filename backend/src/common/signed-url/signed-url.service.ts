@@ -9,7 +9,9 @@ import { createHmac, timingSafeEqual } from 'crypto'
 @Injectable()
 export class SignedUrlService {
   private readonly secret: string
-  private readonly ttl = 300
+  // 画廊使用 loading=lazy，页面停留较久后滚动才真正请求图片；
+  // 5 分钟过短会导致下面的卡片拿到过期签名全部 401，这里放宽到 12 小时。
+  private readonly ttl = 12 * 60 * 60
 
   constructor(config: ConfigService) {
     // 从 JWT_SECRET 派生独立密钥，与登录令牌隔离

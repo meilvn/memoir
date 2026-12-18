@@ -1,5 +1,5 @@
 import { ref, watch, onBeforeUnmount } from 'vue'
-import { API_BASE, filesApi, peekSignedUrl, putSignedUrl } from '@/api'
+import { API_BASE, filesApi, peekSignedUrl, putSignedUrl, deleteSignedUrl } from '@/api'
 
 /** 静态资源签名 URL：向 POST /files/sign 换取短时效地址并缓存。 */
 
@@ -21,6 +21,30 @@ export async function prefetchSignedUrls(paths = []) {
       // 批量失败不阻断渲染，单张会走按需签名
     }
   }
+}
+
+/** 强制刷新签名（忽略本地缓存，用于图片加载失败后重试） */
+export async function refreshSignedUrls(paths = []) {
+  const unique = [...new Set(paths.filter((p) => p && !isRemote(p)))]
+  if (!unique.length) return false
+  let ok = false
+  const CHUNK = 200
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const chunk = unique.slice(i, i + CHUNK)
+    chunk.forEach((p) => deleteSignedUrl(p))
+    try {
+      const { urls } = await filesApi.signBatch(chunk)
+      chunk.forEach((p, idx) => {
+        if (urls?.[idx]) {
+          putSignedUrl(p, urls[idx])
+          ok = true
+        }
+      })
+    } catch {
+      // 失败的路径继续保持未缓存，后续按需重试
+    }
+  }
+  return ok
 }
 
 /** 单张按需签名 */

@@ -96,6 +96,7 @@ const emit = defineEmits(['open', 'toggle-select', 'delete', 'long-press'])
 const mediaStore = useMediaStore()
 const loaded = ref(false)
 const imgFailed = ref(false)
+const imgRetried = ref(false)
 const videoVisible = ref(false)
 // 视频真正解码出画面后才隐藏封面：否则悬停瞬间会先变成一块空白
 const videoReady = ref(false)
@@ -114,6 +115,7 @@ watch(
   () => {
     loaded.value = false
     imgFailed.value = false
+    imgRetried.value = false
   },
 )
 
@@ -134,9 +136,19 @@ const mediaAspectStyle = computed(() => {
   return { aspectRatio: '4 / 3' }
 })
 
-function onImgError() {
+async function onImgError() {
   // 签名 URL 尚未就绪（空串）时不误判为加载失败
-  if (!imgSrc.value) return
+  if (!imgSrc.value || imgFailed.value) return
+  // 首次失败可能是签名过期/缓存脏了：强制换新签名再试一次，仍失败才显示占位图
+  if (!imgRetried.value) {
+    imgRetried.value = true
+    const ok = await mediaStore.refreshMediaUrls(props.media)
+    if (ok) {
+      imgFailed.value = false
+      loaded.value = false
+      return
+    }
+  }
   imgFailed.value = true
   loaded.value = true
 }

@@ -106,15 +106,47 @@ Run-Step "[2/4] Build frontend" { npm run build:fe }
 Run-Step "[3/4] Build backend" { npm run build:be }
 
 $OutputDirForward = $OutputDir -replace "\\", "/"
-$BuilderArgs = @("electron-builder", "--config.directories.output=$OutputDirForward")
-if ((Test-Path $ElectronExe) -and ((Get-Item $ElectronExe).Length -gt 100MB)) {
-  $ElectronDistForward = $ElectronDistDir -replace "\\", "/"
-  $BuilderArgs += "--config.electronDist=$ElectronDistForward"
-  Write-Host "Using local offline Electron runtime: $ElectronDistDir" -ForegroundColor Green
+
+# 打包前先关闭从输出目录启动的旧应用：win-unpacked 下的 exe / debug.log 正被占用时，
+# electron-builder 清理旧产物会报 EBUSY: resource busy or locked。
+$running = @(Get-CimInstance Win32_Process | Where-Object {
+  $_.ExecutablePath -and $_.ExecutablePath.StartsWith($OutputDir, [StringComparison]::OrdinalIgnoreCase)
+})
+if ($running.Count -gt 0) {
+  Write-Host "检测到免安装版正在运行，先关闭再打包..." -ForegroundColor Yellow
+  foreach ($p in $running) {
+    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+  }
+  Start-Sleep -Milliseconds 1200
+  # 停掉可能残留的渲染/后端子进程
+  Get-CimInstance Win32_Process | Where-Object {
+    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($OutputDir, [StringComparison]::OrdinalIgnoreCase)
+  } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Milliseconds 500
 }
 
-Run-Step "[4/4] Package Windows installer -> $OutputDir" {
-  & npx @BuilderArgs
+# electron-builder v26 对 --config.directories.output=... 这类 CLI 参数解析不可靠，
+# 改为生成临时 JSON 配置，打包结束自动清理。
+$TmpConfig = Join-Path $RootDir "electron-builder.tmp.json"
+$pkg = Get-Content (Join-Path $RootDir "package.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$buildConfig = $pkg.build
+if (-not $buildConfig.directories) {
+  $buildConfig | Add-Member -NotePropertyName directories -NotePropertyValue ([pscustomobject]@{})
+}
+$buildConfig.directories | Add-Member -NotePropertyName output -NotePropertyValue $OutputDirForward -Force
+if ((Test-Path $ElectronExe) -and ((Get-Item $ElectronExe).Length -gt 100MB)) {
+  $ElectronDistForward = $ElectronDistDir -replace "\\", "/"
+  $buildConfig | Add-Member -NotePropertyName electronDist -NotePropertyValue $ElectronDistForward -Force
+  Write-Host "Using local offline Electron runtime: $ElectronDistDir" -ForegroundColor Green
+}
+[IO.File]::WriteAllText($TmpConfig, ($buildConfig | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding $false))
+
+try {
+  Run-Step "[4/4] Package Windows installer -> $OutputDir" {
+    & npx electron-builder --config $TmpConfig
+  }
+} finally {
+  Remove-Item $TmpConfig -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host ""

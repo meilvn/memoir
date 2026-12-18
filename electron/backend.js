@@ -91,7 +91,7 @@ function findFreePort() {
 }
 
 /** 轮询后端端口，同时监听子进程提前退出或启动报错 */
-function waitPort(port, proc, getStderr, timeoutMs = 20000) {
+function waitPort(port, proc, getStderr, timeoutMs = 90000) {
   return new Promise((resolve, reject) => {
     const start = Date.now()
     let settled = false
@@ -139,7 +139,7 @@ function waitPort(port, proc, getStderr, timeoutMs = 20000) {
       req.on('error', () => {
         if (settled) return
         if (Date.now() - start > timeoutMs) {
-          return fail(new Error(`后端在 ${timeoutMs}ms 内未就绪`))
+          return fail(new Error(`后端在 ${Math.round(timeoutMs / 1000)} 秒内未就绪`))
         }
         pollTimer = setTimeout(tick, 300)
       })

@@ -2,6 +2,7 @@ import {
   Injectable,
   Inject,
   BadRequestException,
+  PayloadTooLargeException,
   ConflictException,
   NotFoundException,
   ForbiddenException,
@@ -128,8 +129,12 @@ function unlinkQuiet(path?: string) {
   try { unlinkSync(path) } catch {}
 }
 
-function isVideo(mimeType: string) {
-  return mimeType.startsWith('video/')
+function isVideo(mimeType: string, filename = '') {
+  if (mimeType?.startsWith('video/')) return true
+  // iPhone 相册回传 MOV 等文件时，multipart 里的 MIME 可能是空或 application/octet-stream，
+  // 仅靠 MIME 会把视频误当图片走 sharp 解码并报“图片解码失败”，这里用扩展名兜底。
+  const ext = extname(filename).toLowerCase()
+  return ['.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi', '.3gp', '.hevc', '.ts'].includes(ext)
 }
 
 function toStr(v: string | number) {
@@ -258,7 +263,13 @@ export class MediaService implements OnApplicationBootstrap {
     lastModified?: string | number,
   ) {
     const uploadedBy = user.sub
-    const video = isVideo(file.mimetype)
+    const video = isVideo(file.mimetype, file.originalname)
+
+    // 视频不限大小；图片保留 500MB 上限
+    if (!video && file.size > 500 * 1024 * 1024) {
+      try { unlinkSync(file.path) } catch {}
+      throw new PayloadTooLargeException('图片不能超过 500 MB')
+    }
 
     // 先计算 SHA-256 去重：命中同一可见范围内未删除的相同文件时立即拦截并清理临时文件
     const contentHash = await computeFileSha256(file.path)

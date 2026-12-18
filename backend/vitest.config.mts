@@ -20,5 +20,8 @@ export default defineConfig({
   test: {
     include: ['test/**/*.spec.ts'],
     environment: 'node',
+    // 默认 5s 对 ffmpeg 抽帧/落盘类用例太紧：并行跑时 CPU 被抢就会假超时，
+    // 这里放宽到 20s，避免打包脚本因为偶发超时中断
+    testTimeout: 20000,
   },
 })

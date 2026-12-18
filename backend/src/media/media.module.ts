@@ -26,7 +26,7 @@ import { resolveDataDir } from '@common/utils/data-dir'
           cb(null, `${Date.now()}_${randomUUID().slice(0, 8)}${extName}`)
         },
       }),
-      limits: { fileSize: 500 * 1024 * 1024 },
+      // 视频不限制大小；图片的 500MB 上限由 MediaService 按类型校验
     }),
   ],
   providers: [MediaService, TaggingService],

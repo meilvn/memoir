@@ -342,6 +342,8 @@
       :initial-city="media?.location?.city || ''"
       :initial-district="media?.location?.district || ''"
       :initial-country="media?.location?.country || ''"
+      :initial-description="note?.content || ''"
+      show-description
       :saving="savingMeta"
       @save="handleSaveMetadata"
     />
@@ -407,12 +409,25 @@ async function handleSaveMetadata(payload) {
   if (!media.value || savingMeta.value) return
   savingMeta.value = true
   try {
-    const updated = await mediaApi.updateMetadata(media.value.id, payload)
+    const { description, ...metaPayload } = payload
+    const updated = await mediaApi.updateMetadata(media.value.id, metaPayload)
     if (updated) {
       media.value = { ...media.value, ...updated }
     }
+    // 描述同步到回忆备注，原有心情/标签/同故事照片保持不变
+    if (description !== undefined && description !== (note.value?.content || '').trim()) {
+      const saved = await notesApi.upsert({
+        mediaId: media.value.id,
+        content: description,
+        mood: note.value?.mood || null,
+        tags: note.value?.tags || [],
+        extraMediaIds: note.value?.extraMediaIds || [],
+      })
+      note.value = saved ? { ...saved, extraMedias: note.value?.extraMedias || [] } : note.value
+      noteContent.value = description
+    }
     editMetaOpen.value = false
-    toast.success('已更新拍摄时间与地点')
+    toast.success('已保存修改')
   } catch (err) {
     toast.error(err?.message || '更新失败')
   } finally {

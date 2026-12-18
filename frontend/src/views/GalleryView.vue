@@ -116,7 +116,7 @@
 
     <!-- 无限滚动哨兵 -->
     <div v-if="hasMore && !loading" ref="scrollSentinel" class="scroll-sentinel">
-      <span class="sentinel-text">加载更多…</span>
+      <span class="sentinel-text">{{ loadingMore ? '加载中…' : '加载更多…' }}</span>
     </div>
     <div v-else-if="!hasMore && sortedItems.length" class="scroll-sentinel">
       <span class="sentinel-text">— 已显示全部 —</span>
@@ -247,6 +247,7 @@ const savingAlbum = ref(false)
 const batchMode = ref(false)
 const selectedIds = ref(new Set())
 const hasMore = ref(true)
+const loadingMore = ref(false)
 const currentPage = ref(1)
 const columnCount = ref(4)
 const pageDragging = ref(false)
@@ -522,7 +523,7 @@ function setupInfiniteScroll() {
   if (!observer) {
     observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasMore.value && !loading.value) {
+        if (entries[0].isIntersecting && hasMore.value && !loading.value && !loadingMore.value) {
           loadMedia(false)
         }
       },
@@ -654,12 +655,20 @@ function buildQueryParams(page = 1, limit = 18) {
   return params
 }
 
+let loadSeq = 0
 async function loadMedia(reset = true) {
-  loading.value = true
+  // 加载下一页时不能用 loading（它会整页切成骨架屏，列表高度塌陷导致滚动条闪回顶部）
+  if (!reset && loadingMore.value) return
+  if (reset) loading.value = true
+  else loadingMore.value = true
+  const seq = ++loadSeq
   try {
-    currentPage.value = reset ? 1 : currentPage.value + 1
-    const params = buildQueryParams(currentPage.value, 18)
+    const nextPage = reset ? 1 : currentPage.value + 1
+    const params = buildQueryParams(nextPage, 18)
     const data = await mediaApi.findAll(params)
+    // 重置请求发出后，旧的分页响应直接丢弃，避免列表被旧数据拼回去
+    if (seq !== loadSeq) return
+    currentPage.value = nextPage
     if (reset) {
       items.value = data.items
     } else {
@@ -678,9 +687,10 @@ async function loadMedia(reset = true) {
     ].filter(Boolean))
     await mediaStore.prefetchUrls(thumbPaths.map((p) => ({ p })), ['p'])
   } catch {
-    toast.error('加载失败')
+    if (seq === loadSeq) toast.error('加载失败')
   } finally {
-    loading.value = false
+    if (reset) loading.value = false
+    else loadingMore.value = false
   }
 }
 

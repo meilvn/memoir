@@ -25,55 +25,61 @@
         @change="onSelect"
       />
 
-      <!-- 手机端：照片、视频分开两个入口，用原生 label 触发，避免 iPhone 相册一次性处理混合大文件而卡住 -->
+      <!-- 手机端：照片、视频分开两个入口；input 直接铺满按钮由用户点到，避免 iPhone 上 label 转发点击在系统相册打开时被中断 -->
       <div v-if="isMobile" ref="mobilePickersRef" class="drop-content mobile-pickers" @click.stop>
         <span class="drop-icon"><AppIcon name="upload" :size="28" /></span>
         <p class="drop-text">选择要上传的回忆</p>
         <div class="mobile-pick-row">
-          <label class="btn btn-primary mobile-pick-btn" :class="{ disabled: uploading || pickerWaiting }">
-            <AppIcon name="image" :size="16" />
+          <div class="btn btn-primary mobile-pick-btn" :class="{ busy: uploading }">
+            <AppIcon name="image" :size="16" class="mobile-pick-glyph" />
             <span>选照片</span>
             <input
+              ref="mobilePhotoInput"
               type="file"
               multiple
               accept="image/*"
-              class="sr-only"
+              class="mobile-pick-input"
               :disabled="uploading"
-              @click="onPickerOpen"
+              aria-label="选择照片"
+              @click="onPickerOpen('photo')"
               @change="onMobileSelect"
               @cancel="onPickerCancel"
             />
-          </label>
-          <label class="btn btn-secondary mobile-pick-btn" :class="{ disabled: uploading || pickerWaiting }">
-            <AppIcon name="film" :size="16" />
+          </div>
+          <div class="btn btn-secondary mobile-pick-btn" :class="{ busy: uploading }">
+            <AppIcon name="film" :size="16" class="mobile-pick-glyph" />
             <span>选视频</span>
+            <!-- 支持一次多选视频，选完统一加入待上传队列 -->
             <input
+              ref="mobileVideoInput"
               type="file"
               multiple
               accept="video/*"
-              class="sr-only"
+              class="mobile-pick-input"
               :disabled="uploading"
-              @click="onPickerOpen"
+              aria-label="选择视频"
+              @click="onPickerOpen('video')"
               @change="onMobileSelect"
               @cancel="onPickerCancel"
             />
-          </label>
+          </div>
         </div>
-        <p v-if="pickerWaiting" class="picker-waiting">
+        <p v-show="pickerWaiting" class="picker-waiting">
           iPhone 正在准备文件，视频较大或较多时可能需要几十秒，请稍候…
         </p>
-        <ul v-else class="mobile-tips">
-          <li>照片建议每次选 30 张以内，视频建议每次 1～3 段</li>
-          <li>如果选择后一直停在相册里，可先取消，少选几个再试</li>
+        <ul v-show="!pickerWaiting" class="mobile-tips">
+          <li>照片建议每次选 30 张以内；视频支持一次多选，也可继续添加</li>
+          <li>如果选完没有出现文件，请先确认视频已从 iCloud 下载到本机，或换一段较短视频重试</li>
           <li>可在「设置 → 照片」选「下载并保留原片」，读取会更快</li>
         </ul>
-        <p class="drop-hint">最多 {{ MAX_COUNT }} 个文件，单文件不超过 500 MB</p>
+        <p v-if="pickerNotice" class="picker-notice">{{ pickerNotice }}</p>
+        <p class="drop-hint">最多 {{ MAX_COUNT }} 个文件，图片单张不超过 500 MB，视频不限大小</p>
       </div>
 
       <div v-else class="drop-content">
         <span class="drop-icon"><AppIcon name="upload" :size="28" /></span>
         <p class="drop-text">拖拽文件或文件夹到这里，或点击选择</p>
-        <p class="drop-hint">最多 {{ MAX_COUNT }} 个文件，单文件不超过 500 MB</p>
+        <p class="drop-hint">最多 {{ MAX_COUNT }} 个文件，图片单张不超过 500 MB，视频不限大小</p>
         <button
           v-if="isElectron"
           type="button"
@@ -125,7 +131,10 @@
     <div v-if="files.length" class="preview-section">
       <div class="preview-head">
         <span>已选 {{ files.length }} 个文件</span>
-        <button class="link-btn" :disabled="uploading" @click="clearAll">清空</button>
+        <div class="preview-head-actions">
+          <button type="button" class="link-btn add-more-btn" :disabled="uploading" @click="triggerAddPicker">添加</button>
+          <button type="button" class="link-btn" :disabled="uploading" @click="clearAll">清空</button>
+        </div>
       </div>
       <div class="preview-grid">
         <div v-for="(f, i) in files" :key="f.id" class="preview-item" :class="`st-${f.status}`">
@@ -140,7 +149,7 @@
           <button v-if="!uploading" class="preview-remove" @click.stop="removeFile(i)" title="移除">
             <AppIcon name="close" :size="12" />
           </button>
-          <span v-if="f.size > MAX_SIZE" class="preview-warn">超出 500 MB</span>
+          <span v-if="isOversized(f)" class="preview-warn">图片超出 500 MB</span>
           <span v-else-if="f.status === 'uploading'" class="preview-status is-uploading">上传中…</span>
           <span v-else-if="f.status === 'done'" class="preview-status is-done">✓ 已上传</span>
           <span v-else-if="f.status === 'dup'" class="preview-status is-dup">已存在跳过</span>
@@ -225,7 +234,7 @@ onMounted(async () => {
   }
 })
 
-const MAX_SIZE = 500 * 1024 * 1024 // 500 MB（与后端 Multer 上限一致，兼容手机 4K 视频）
+const MAX_IMAGE_SIZE = 500 * 1024 * 1024 // 图片上限 500 MB；视频不限制大小
 const MAX_COUNT = 50
 const PHOTO_CONCURRENCY = 2
 const PREVIEW_MAX_SIDE = 180
@@ -234,8 +243,12 @@ const PREVIEW_EAGER_COUNT = 12
 const PREVIEW_SLOW_GAP_MS = 60
 const MOBILE_PREVIEW_LIMIT = 18 // 手机端最多生成 18 张预览，剩下的保留文件名占位
 
-const hasValid = computed(() => files.value.some((f) => f.size <= MAX_SIZE))
-const validCount = computed(() => files.value.filter((f) => f.size <= MAX_SIZE).length)
+function isOversized(f) {
+  return !isVideoFile(f.file || f) && (f.file || f).size > MAX_IMAGE_SIZE
+}
+
+const hasValid = computed(() => files.value.some((f) => !isOversized(f)))
+const validCount = computed(() => files.value.filter((f) => !isOversized(f)).length)
 
 // 手机/触屏设备：照片、视频分开入口；电脑端保持原有拖拽 + 单入口
 const isMobile = computed(() => Boolean(
@@ -246,34 +259,89 @@ const isMobile = computed(() => Boolean(
       window.matchMedia?.('(pointer: coarse)').matches),
 ))
 const mobilePickersRef = ref(null)
+const mobilePhotoInput = ref(null)
+const mobileVideoInput = ref(null)
 const pickerWaiting = ref(false)
+const pickerNotice = ref('')
 let pickerTimer = null
+let pickerOpenTimer = null
+let pickerOpenedAt = 0
+let pickerSession = false
+let pickerKind = ''
+let lastPickerKind = ''
 
 function endPickerWait() {
   pickerWaiting.value = false
+  clearTimeout(pickerOpenTimer)
   clearTimeout(pickerTimer)
+  pickerOpenTimer = null
   pickerTimer = null
 }
 
-// 点开相册后显示“正在准备文件”提示；选完/取消后自动消失，3 分钟兜底防止提示残留
-function onPickerOpen() {
-  pickerWaiting.value = true
+// 点开相册后延迟显示“正在准备文件”提示：避免在系统相册弹出瞬间重排/改动 DOM 干扰 iOS 的文件回传；
+// 选完/取消后自动消失，3 分钟兜底防止提示残留。
+function onPickerOpen(kind = '') {
+  pickerNotice.value = ''
+  pickerKind = kind
+  if (kind) lastPickerKind = kind
+  pickerSession = true
+  pickerOpenedAt = Date.now()
+  clearTimeout(pickerOpenTimer)
   clearTimeout(pickerTimer)
-  pickerTimer = setTimeout(endPickerWait, 180000)
+  pickerOpenTimer = setTimeout(() => {
+    pickerWaiting.value = true
+    pickerTimer = setTimeout(endPickerWait, 180000)
+  }, 300)
+}
+
+function showPickerEmptyTip() {
+  if (pickerKind === 'video') {
+    pickerNotice.value = '没有读到刚选的文件。iPhone 上选视频时，如果视频还在 iCloud、文件过大或系统转码失败，会直接关闭相册且不返回文件；请先在「照片」里打开确认已下载到本机，再单独选一段重试。实在不行可先把视频存到「文件」App，再从选择菜单里选「选取文件」。'
+  } else {
+    pickerNotice.value = '没有读到刚选的文件。请确认照片已下载到本机后重试，或一次少选几张。'
+  }
 }
 
 function onPickerCancel() {
+  const shouldTip = pickerSession && Date.now() - pickerOpenedAt > 600
+  pickerSession = false
   endPickerWait()
+  if (shouldTip) showPickerEmptyTip()
 }
 
 function onMobileSelect(e) {
+  const picked = Array.from(e.target.files || [])
+  const elapsed = Date.now() - pickerOpenedAt
+  pickerSession = false
   endPickerWait()
+  if (!picked.length) {
+    if (elapsed > 600) showPickerEmptyTip()
+    return
+  }
+  pickerNotice.value = ''
   onSelect(e)
 }
 
 function onZoneClick() {
   if (isMobile.value) return
   triggerInput()
+}
+
+// 已选区域里的“添加”：手机端按当前队列/上次选择类型打开照片或视频入口；电脑端仍走合并选择
+function triggerAddPicker() {
+  if (uploading.value) return
+  if (!isMobile.value) {
+    fileInput.value?.click()
+    return
+  }
+  const hasPhoto = files.value.some((f) => !f.isVideo)
+  const hasVideo = files.value.some((f) => f.isVideo)
+  let kind = lastPickerKind
+  if (hasVideo && !hasPhoto) kind = 'video'
+  else if (hasPhoto && !hasVideo) kind = 'photo'
+  else if (!kind) kind = 'photo'
+  if (kind === 'video') mobileVideoInput.value?.click()
+  else mobilePhotoInput.value?.click()
 }
 
 function triggerInput() {
@@ -631,7 +699,7 @@ async function submit() {
   error.value = ''
   window.addEventListener('beforeunload', onBeforeUnload)
 
-  const valid = files.value.filter((f) => f.size <= MAX_SIZE)
+  const valid = files.value.filter((f) => !isOversized(f))
   totalToUpload.value = valid.length
   const targetAlbumId = selectedAlbumId.value
   const targetAlbumName = albums.value.find((a) => a.id === targetAlbumId)?.name || ''
@@ -709,6 +777,7 @@ async function submit() {
 }
 
 onBeforeUnmount(() => {
+  clearTimeout(pickerOpenTimer)
   clearTimeout(pickerTimer)
   window.removeEventListener('beforeunload', onBeforeUnload)
   files.value.forEach(revokePreview)
@@ -822,10 +891,35 @@ onBeforeUnmount(() => {
   gap: 6px;
   min-height: 46px;
   cursor: pointer;
+  overflow: hidden;
 
-  &.disabled {
+  &.busy {
     opacity: 0.6;
+  }
+
+  > span,
+  .mobile-pick-glyph {
     pointer-events: none;
+  }
+}
+
+.mobile-pick-input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+  z-index: 2;
+  -webkit-appearance: none;
+  appearance: none;
+
+  &:disabled {
+    cursor: default;
   }
 }
 
@@ -837,6 +931,17 @@ onBeforeUnmount(() => {
   color: var(--primary-text);
   font-size: $text-sm;
   line-height: 1.5;
+}
+
+.picker-notice {
+  margin: $space-2 0 0;
+  padding: $space-2 $space-3;
+  border-radius: $radius-sm;
+  background: rgba(var(--warning-rgb), 0.1);
+  color: var(--warning);
+  font-size: $text-xs;
+  line-height: 1.6;
+  text-align: left;
 }
 
 .mobile-tips {
@@ -932,6 +1037,12 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
 }
 
+.preview-head-actions {
+  display: flex;
+  align-items: center;
+  gap: $space-1;
+}
+
 .link-btn {
   background: none;
   border: none;
@@ -941,8 +1052,21 @@ onBeforeUnmount(() => {
   padding: 4px 8px;
   border-radius: $radius-sm;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: rgba(var(--error-rgb), 0.08);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.add-more-btn {
+  color: var(--primary-text);
+
+  &:hover:not(:disabled) {
+    background: $primary-soft;
   }
 }
 
