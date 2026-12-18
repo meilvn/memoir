@@ -7,23 +7,11 @@
     @drop.prevent="onPageDrop"
   >
     <!-- 全屏拖拽上传蒙层 -->
-    <teleport to="body">
-      <transition name="fade">
-        <div
-          v-if="pageDragging"
-          class="drop-overlay"
-          @dragover.prevent
-          @dragleave.prevent="onPageDragLeave"
-          @drop.prevent="onPageDrop"
-        >
-          <div class="drop-overlay-card">
-            <span class="drop-overlay-icon"><AppIcon name="upload" :size="28" /></span>
-            <p class="drop-overlay-title serif">松开即可上传到回忆画廊</p>
-            <p class="drop-overlay-sub">支持批量拖入照片或视频，自动并发上传</p>
-          </div>
-        </div>
-      </transition>
-    </teleport>
+    <GalleryDropOverlay
+      :visible="pageDragging"
+      @dragleave="onPageDragLeave"
+      @drop="onPageDrop"
+    />
     <GalleryToolbar
       v-model:keyword="keyword"
       v-model:filter-type="filterType"
@@ -78,41 +66,18 @@
       <SkeletonCard v-for="n in 12" :key="n" variant="media" showText />
     </div>
 
-    <!-- 网格视图：直接平铺 -->
-    <div v-else-if="viewMode === 'grid'" class="masonry-gallery grid">
-      <MediaCard
-        v-for="(media, i) in sortedItems"
-        :key="media.id"
-        :media="media"
-        :index="i"
-        :batch-mode="batchMode"
-        :selected="selectedIds.has(media.id)"
-        :view-mode="viewMode"
-        @open="openLightbox"
-        @toggle-select="toggleSelect"
-        @delete="confirmDelete"
-        @long-press="enterBatchSelection"
-      />
-    </div>
-
-    <!-- 瀑布流：JS 分栏，避免 CSS columns 整墙重排跳动 -->
-    <div v-else class="masonry-gallery masonry">
-      <div v-for="(col, ci) in columns" :key="ci" class="masonry-col">
-        <MediaCard
-          v-for="cell in col"
-          :key="cell.media.id"
-          :media="cell.media"
-          :index="cell.index"
-          :batch-mode="batchMode"
-          :selected="selectedIds.has(cell.media.id)"
-          :view-mode="viewMode"
-          @open="openLightbox"
-          @toggle-select="toggleSelect"
-          @delete="confirmDelete"
-          @long-press="enterBatchSelection"
-        />
-      </div>
-    </div>
+    <!-- 网格 / 瀑布流视图 -->
+    <GalleryGrid
+      v-else
+      :items="sortedItems"
+      :view-mode="viewMode"
+      :batch-mode="batchMode"
+      :selected-ids="selectedIds"
+      @open="openLightbox"
+      @toggle-select="toggleSelect"
+      @delete="confirmDelete"
+      @long-press="enterBatchSelection"
+    />
 
     <!-- 无限滚动哨兵 -->
     <div v-if="hasMore && !loading" ref="scrollSentinel" class="scroll-sentinel">
@@ -147,28 +112,13 @@
     />
 
     <!-- 批量加入相册选择 -->
-    <teleport to="body">
-      <div v-if="albumPickerOpen" class="album-picker-overlay" @click.self="albumPickerOpen = false">
-        <div class="album-picker-card">
-          <h3 class="picker-title">加入相册</h3>
-          <p class="picker-sub">已选 {{ selectedIds.size }} 张，选择要加入的相册</p>
-          <div class="picker-list">
-            <button
-              v-for="al in albums"
-              :key="al.id"
-              class="picker-item"
-              :disabled="savingAlbum"
-              @click="addToAlbum(al.id)"
-            >
-              <AppIcon name="folder" :size="16" />
-              <span>{{ al.name }}</span>
-            </button>
-            <p v-if="!albums.length" class="picker-empty">还没有相册</p>
-          </div>
-          <button class="btn btn-secondary" @click="albumPickerOpen = false">取消</button>
-        </div>
-      </div>
-    </teleport>
+    <GalleryAlbumPicker
+      v-model:open="albumPickerOpen"
+      :albums="albums"
+      :selected-count="selectedIds.size"
+      :saving="savingAlbum"
+      @add="addToAlbum"
+    />
 
     <ConfirmDialog
       v-model="deleteDialogOpen"
@@ -198,7 +148,8 @@ import { mediaApi, notesApi, albumsApi } from '@/api'
 
 defineOptions({ name: 'GalleryView' })
 import { useToast } from 'vue-toastification'
-import { celebrateMascot } from '@/composables/useMascot'
+import { useGalleryPaging } from '@/composables/useGalleryPaging'
+import { useGalleryDropUpload } from '@/composables/useGalleryDropUpload'
 import AppIcon from '@/components/AppIcon.vue'
 import Lightbox from '@/components/Lightbox.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
@@ -207,7 +158,9 @@ import MediaMetadataModal from '@/components/MediaMetadataModal.vue'
 import GalleryToolbar from './gallery/GalleryToolbar.vue'
 import TagCloud from './gallery/TagCloud.vue'
 import GalleryBatchBar from './gallery/GalleryBatchBar.vue'
-import MediaCard from './gallery/MediaCard.vue'
+import GalleryGrid from './gallery/GalleryGrid.vue'
+import GalleryDropOverlay from './gallery/GalleryDropOverlay.vue'
+import GalleryAlbumPicker from './gallery/GalleryAlbumPicker.vue'
 
 const mediaStore = useMediaStore()
 const authStore = useAuthStore()
@@ -215,9 +168,6 @@ const toast = useToast()
 const route = useRoute()
 const router = useRouter()
 
-const items = ref([])
-const loading = ref(false)
-const total = ref(0)
 const filterType = ref('')
 const filterFav = ref(false)
 const keyword = ref('')
@@ -246,13 +196,7 @@ const albums = ref([])
 const savingAlbum = ref(false)
 const batchMode = ref(false)
 const selectedIds = ref(new Set())
-const hasMore = ref(true)
-const loadingMore = ref(false)
-const currentPage = ref(1)
-const columnCount = ref(4)
-const pageDragging = ref(false)
 const batchDownloading = ref(false)
-let dragDepth = 0
 let lastSelectedIndex = -1
 const scrollSentinel = ref(null)
 let observer = null
@@ -336,37 +280,44 @@ watch([viewMode, sortBy], () => {
 // 排序由后端完成（sortBy 透传），前端直接按返回顺序渲染
 const sortedItems = computed(() => items.value)
 
-// 响应式列数：手机 2 / 平板 3 / 桌面 4
-function resolveColumnCount() {
-  const w = window.innerWidth
-  if (w <= 640) return 2
-  if (w <= 1024) return 3
-  return 4
+function buildFilterParams() {
+  const params = {
+    mediaType: filterType.value || undefined,
+    favorite: filterFav.value || undefined,
+    keyword: keyword.value.trim() || undefined,
+    tag: activeTag.value || undefined,
+    year: filterYear.value || undefined,
+    month: filterMonth.value || undefined,
+    place: filterPlace.value || undefined,
+    personId: filterPersonId.value || undefined,
+    aiTag: aiTag.value || undefined,
+    sceneCategory: sceneCategory.value || undefined,
+    emotionalTone: emotionalTone.value || undefined,
+    sortBy: sortBy.value,
+  }
+  if (dateRange.value.start) params.startDate = dateRange.value.start
+  if (dateRange.value.end) params.endDate = dateRange.value.end
+  return params
 }
 
-// 贪心分栏：按宽高比估算高度，依次放入当前最矮的列，避免 CSS columns 整墙重排
-const columns = computed(() => {
-  const n = columnCount.value
-  const cols = Array.from({ length: n }, () => ({ items: [], height: 0 }))
-  sortedItems.value.forEach((media, index) => {
-    const ratio = media.width && media.height ? media.height / media.width : 0.75
-    let shortest = 0
-    for (let i = 1; i < n; i++) {
-      if (cols[i].height < cols[shortest].height) shortest = i
-    }
-    cols[shortest].items.push({ media, index })
-    cols[shortest].height += ratio
-  })
-  return cols.map((c) => c.items)
-})
+const {
+  items,
+  loading,
+  total,
+  hasMore,
+  loadingMore,
+  loadMedia,
+  buildQueryParams,
+} = useGalleryPaging({ buildFilterParams })
 
-let resizeTimer = null
-function onResize() {
-  if (resizeTimer) clearTimeout(resizeTimer)
-  resizeTimer = setTimeout(() => {
-    columnCount.value = resolveColumnCount()
-  }, 120)
-}
+const {
+  pageDragging,
+  onPageDragEnter,
+  onPageDragOver,
+  onPageDragLeave,
+  onPageDrop,
+  handleUpload,
+} = useGalleryDropUpload({ onUploaded: () => loadMedia(true) })
 
 let syncingQuery = false
 let skipNextQueryWatch = false
@@ -426,8 +377,6 @@ onMounted(async () => {
   await applyRouteQuery(route.query)
   await loadMedia(true)
   loadTags()
-  columnCount.value = resolveColumnCount()
-  window.addEventListener('resize', onResize)
   await nextTick()
   setupInfiniteScroll()
 })
@@ -505,8 +454,6 @@ watch(
 onBeforeUnmount(() => {
   if (debounceTimer) clearTimeout(debounceTimer)
   if (observer) observer.disconnect()
-  if (resizeTimer) clearTimeout(resizeTimer)
-  window.removeEventListener('resize', onResize)
 })
 
 watch([filterType, filterFav, activeTag, sortBy], async () => {
@@ -631,204 +578,6 @@ async function resetFilters() {
   }
   scrollToTop()
   await loadMedia(true)
-}
-
-function buildQueryParams(page = 1, limit = 18) {
-  const params = {
-    mediaType: filterType.value || undefined,
-    favorite: filterFav.value || undefined,
-    keyword: keyword.value.trim() || undefined,
-    tag: activeTag.value || undefined,
-    year: filterYear.value || undefined,
-    month: filterMonth.value || undefined,
-    place: filterPlace.value || undefined,
-    personId: filterPersonId.value || undefined,
-    aiTag: aiTag.value || undefined,
-    sceneCategory: sceneCategory.value || undefined,
-    emotionalTone: emotionalTone.value || undefined,
-    sortBy: sortBy.value,
-    page,
-    limit,
-  }
-  if (dateRange.value.start) params.startDate = dateRange.value.start
-  if (dateRange.value.end) params.endDate = dateRange.value.end
-  return params
-}
-
-const PAGE_SIZE = 18
-const MAX_WINDOW = 500
-let loadSeq = 0
-async function loadMedia(reset = true) {
-  // 加载下一页时不能用 loading（它会整页切成骨架屏，列表高度塌陷导致滚动条闪回顶部）
-  if (!reset && loadingMore.value) return
-  if (reset) loading.value = true
-  else loadingMore.value = true
-  const seq = ++loadSeq
-  try {
-    let data
-    let freshItems = []
-    let hasProgress = true
-    if (reset) {
-      data = await mediaApi.findAll(buildQueryParams(1, PAGE_SIZE))
-      if (seq !== loadSeq) return
-      currentPage.value = 1
-      items.value = data.items
-      freshItems = data.items
-    } else if (items.value.length < MAX_WINDOW) {
-      // 头部锚定窗口：始终从第 1 条按当前总数取前 N 条并整窗替换，
-      // 并发新增（插入头部）只会让窗口整体后移，偏移始终一致，不会漏项或重复
-      const target = Math.min(MAX_WINDOW, items.value.length + PAGE_SIZE)
-      data = await mediaApi.findAll(buildQueryParams(1, target))
-      if (seq !== loadSeq) return
-      const prevIds = new Set(items.value.map((m) => m.id))
-      freshItems = data.items.filter((m) => !prevIds.has(m.id))
-      items.value = data.items
-      currentPage.value = 1
-    } else {
-      // 超过单次上限 500 后的降级：按 500 对齐的偏移翻页并按 id 去重；
-      // 若追加页没有新增项而仍未达到 total，则从头部重新同步新照片，仍无进展就停止，避免死循环
-      const prev = items.value
-      const nextPage = Math.floor(prev.length / MAX_WINDOW) + 1
-      data = await mediaApi.findAll(buildQueryParams(nextPage, MAX_WINDOW))
-      if (seq !== loadSeq) return
-      const prevIds = new Set(prev.map((m) => m.id))
-      const appended = data.items.filter((m) => !prevIds.has(m.id))
-      let merged = [...prev, ...appended]
-      if (!appended.length && merged.length < data.total) {
-        const head = await mediaApi.findAll(buildQueryParams(1, MAX_WINDOW))
-        if (seq !== loadSeq) return
-        data = head
-        const mergedIds = new Set(merged.map((m) => m.id))
-        const headFresh = head.items.filter((m) => !mergedIds.has(m.id))
-        if (headFresh.length) {
-          freshItems = headFresh
-          merged = [...headFresh, ...merged]
-        } else {
-          hasProgress = false
-        }
-      } else {
-        freshItems = appended
-      }
-      items.value = merged
-      currentPage.value = nextPage
-    }
-    // 同步当前画廊列表到 store，供媒体详情页左右切换与键盘翻页复用
-    mediaStore.items = items.value
-    total.value = data.total
-    hasMore.value = hasProgress && items.value.length < total.value
-    // 只预热新卡片实际使用的小档缩略图；原图路径等开灯箱/详情时再按需签名，避免白签原图
-    const thumbPaths = freshItems.flatMap((m) => [
-      m.thumbnails?.s200,
-      m.thumbnails?.s400,
-      m.thumbnailPath,
-    ].filter(Boolean))
-    if (thumbPaths.length) {
-      await mediaStore.prefetchUrls(thumbPaths.map((p) => ({ p })), ['p'])
-    }
-  } catch {
-    if (seq === loadSeq) toast.error('加载失败')
-  } finally {
-    if (reset) loading.value = false
-    else loadingMore.value = false
-  }
-}
-
-const MEDIA_FILE_EXT = /\.(jpe?g|png|gif|webp|bmp|heic|heif|mp4|mov|mkv|webm|avi|m4v)$/i
-
-function isMediaFile(file) {
-  const t = file?.type || ''
-  if (t.startsWith('image/') || t.startsWith('video/')) return true
-  return MEDIA_FILE_EXT.test(file?.name || '')
-}
-
-function hasFileTransfer(e) {
-  return Array.from(e.dataTransfer?.types || []).includes('Files')
-}
-
-function onPageDragEnter(e) {
-  if (!hasFileTransfer(e)) return
-  dragDepth++
-  pageDragging.value = true
-}
-
-function onPageDragOver(e) {
-  if (!hasFileTransfer(e)) return
-  pageDragging.value = true
-}
-
-function onPageDragLeave() {
-  dragDepth = Math.max(0, dragDepth - 1)
-  if (dragDepth === 0) pageDragging.value = false
-}
-
-async function onPageDrop(e) {
-  dragDepth = 0
-  pageDragging.value = false
-  const dropped = Array.from(e.dataTransfer?.files || []).filter(isMediaFile)
-  if (!dropped.length) return
-  await uploadFilesBatch(dropped)
-}
-
-async function uploadFilesBatch(fileList) {
-  const raw = Array.from(fileList || [])
-  if (!raw.length) return
-  const files = raw.filter(isMediaFile)
-  if (!files.length) {
-    toast.warning('未识别到可上传的图片或视频格式')
-    return
-  }
-  let ok = 0
-  let dup = 0
-  let fail = 0
-  let cursor = 0
-  toast.info(`正在上传 ${files.length} 个文件…`)
-  async function worker() {
-    while (cursor < files.length) {
-      const file = files[cursor++]
-      try {
-        await mediaStore.uploadMedia(file)
-        ok++
-      } catch (err) {
-        const status = err?.response?.status
-        if (status === 409) {
-          dup++
-        } else if (!status || status >= 500 || status === 429) {
-          // 网络抖动自动重试 1 次
-          try {
-            await new Promise((r) => setTimeout(r, 1000))
-            await mediaStore.uploadMedia(file)
-            ok++
-          } catch (retryErr) {
-            if (retryErr?.response?.status === 409) dup++
-            else fail++
-          }
-        } else {
-          fail++
-        }
-      }
-    }
-  }
-  // 控制为 2 并发，兼顾手机端 Safari 连接数与台式机处理速度
-  await Promise.all(Array.from({ length: Math.min(2, files.length) }, () => worker()))
-  if (ok) {
-    toast.success(`成功上传 ${ok} 个回忆`)
-    celebrateMascot('upload')
-  }
-  if (dup) toast.info(`跳过 ${dup} 个已存在的重复文件`)
-  if (fail) toast.error(`${fail} 个文件上传失败`)
-  await loadMedia(true)
-}
-
-async function handleUpload(eOrFiles) {
-  let picked = []
-  if (Array.isArray(eOrFiles)) {
-    picked = eOrFiles
-  } else if (eOrFiles?.target?.files) {
-    picked = Array.from(eOrFiles.target.files)
-    eOrFiles.target.value = ''
-  }
-  if (!picked.length) return
-  await uploadFilesBatch(picked)
 }
 
 function openLightbox(i) {
@@ -1098,35 +847,6 @@ async function executeDelete() {
   }
 }
 
-.masonry-gallery {
-  display: flex;
-  align-items: flex-start;
-  gap: $space-4;
-
-  &.masonry {
-    .masonry-col {
-      flex: 1;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: $space-4;
-    }
-  }
-
-  &.grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: $space-4;
-
-    @media (max-width: $bp-tablet) {
-      grid-template-columns: repeat(3, 1fr);
-    }
-    @media (max-width: $bp-mobile) {
-      grid-template-columns: repeat(2, 1fr);
-    }
-  }
-}
-
 .loading-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -1155,129 +875,7 @@ async function executeDelete() {
   color: var(--text-muted);
 }
 
-/* ===== 全屏拖拽上传蒙层 ===== */
-.drop-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1500;
-  display: grid;
-  place-items: center;
-  padding: $space-5;
-  background: rgba(28, 25, 22, 0.56);
-  backdrop-filter: blur(6px);
-}
-
-.drop-overlay-card {
-  width: min(440px, 92vw);
-  padding: $space-7 $space-6;
-  border-radius: $radius-lg;
-  border: 2px dashed var(--primary);
-  background: var(--bg-card);
-  box-shadow: $shadow-lg;
-  text-align: center;
-  pointer-events: none;
-}
-
-.drop-overlay-icon {
-  width: 58px;
-  height: 58px;
-  margin: 0 auto $space-4;
-  border-radius: 50%;
-  background: $primary-soft;
-  color: var(--primary);
-  display: grid;
-  place-items: center;
-}
-
-.drop-overlay-title {
-  font-size: $text-xl;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: $space-2;
-}
-
-.drop-overlay-sub {
-  font-size: $text-sm;
-  color: var(--text-secondary);
-}
-
-/* ===== 批量加入相册弹层 ===== */
-.album-picker-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 2000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(22, 20, 18, 0.55);
-  backdrop-filter: blur(6px);
-  padding: $space-5;
-}
-
-.album-picker-card {
-  width: 100%;
-  max-width: 384px;
-  padding: $space-6;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: $radius-lg;
-  box-shadow: $shadow-lg;
-  text-align: center;
-}
-
-.picker-title {
-  font-family: $font-serif;
-  font-size: $text-lg;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: $space-2;
-}
-
-.picker-sub {
-  font-size: $text-sm;
-  color: var(--text-secondary);
-  margin-bottom: $space-4;
-}
-
-.picker-list {
-  display: flex;
-  flex-direction: column;
-  gap: $space-2;
-  margin-bottom: $space-5;
-  max-height: 280px;
-  overflow-y: auto;
-}
-
-.picker-item {
-  display: flex;
-  align-items: center;
-  gap: $space-3;
-  padding: $space-3 $space-4;
-  border: 1px solid var(--border);
-  border-radius: $radius-md;
-  background: var(--bg-warm);
-  color: var(--text-primary);
-  font-size: $text-sm;
-  font-family: inherit;
-  cursor: pointer;
-  transition: $transition-fast;
-
-  &:hover:not(:disabled) {
-    border-color: var(--primary);
-    background: $primary-soft;
-  }
-
-  &:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-}
-
-.picker-empty {
-  font-size: $text-sm;
-  color: var(--text-muted);
-  padding: $space-4 0;
-}
+/* ===== 全屏拖拽上传蒙层（已迁移至 GalleryDropOverlay） ===== */
 
 /* ===== 性能优化：减少动画偏好 ===== */
 @media (prefers-reduced-motion: reduce) {
